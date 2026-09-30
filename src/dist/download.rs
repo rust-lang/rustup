@@ -43,10 +43,11 @@ pub struct DownloadCfg<'a> {
 impl<'a> DownloadCfg<'a> {
     /// construct a download configuration
     pub(crate) fn new(cfg: &'a Cfg<'a>) -> anyhow::Result<Self> {
+        utils::ensure_dir_exists("cache home", &cfg.cache_dir)?;
         Self::with_dirs(
             &cfg.download_dir,
             Arc::new(temp::Context::new(
-                cfg.rustup_dir.join("tmp"),
+                cfg.tmp_dir.clone(),
                 cfg.dist_root_server.as_str(),
             )),
             !cfg.quiet,
