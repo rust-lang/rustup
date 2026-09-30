@@ -270,10 +270,9 @@ impl InstallOpts<'_> {
             fs::create_dir_all(home).context("unable to create ~/.rustup")?;
         }
 
-        let cache_home = process.home_dirs()?.cache;
-        utils::ensure_dir_exists("cache home", &cache_home)?;
-
         let mut cfg = Cfg::from_env(current_dir, quiet, false, process)?;
+        utils::ensure_dir_exists("cache home", &cfg.cache_dir)?;
+        utils::ensure_dir_exists("data home", &cfg.data_dir)?;
 
         let (components, targets) = (self.components, self.targets);
         let toolchain = self.select_toolchain(&mut cfg)?;
