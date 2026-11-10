@@ -1,6 +1,6 @@
 use rustup::{
     dist::{
-        download::{CHECKPOINT_DOWNLOAD_BEFORE_RENAME, CHECKPOINT_DOWNLOAD_LOCK_WAIT},
+        download::CHECKPOINT_DOWNLOAD_BEFORE_RENAME,
         manifestation::CHECKPOINT_UPDATE_BEFORE_METADATA,
     },
     test::{CROSS_ARCH1, CliTestContext, Scenario},
@@ -25,36 +25,53 @@ async fn interrupted_install_can_be_retried() {
         .is_ok();
 }
 
-/// TODO: A process that finds another one downloading the same file waits for it instead of
-/// sharing its `.partial` file. The install itself is not locked yet though, so it then conflicts
-/// with the component that the other one has just installed.
+/// Two processes adding the same target to a toolchain shouldn't race against each other.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/3716>
 #[tokio::test]
-async fn concurrent_downloads_of_same_file() {
+async fn concurrent_target_add_bails_out() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "default", "nightly"])
         .await
         .is_ok();
 
-    let first = cx.spawn_at(
+    let parked = cx.spawn_at(
         CHECKPOINT_DOWNLOAD_BEFORE_RENAME,
         ["rustup", "target", "add", CROSS_ARCH1],
     );
-    let second = cx.spawn_at(
-        CHECKPOINT_DOWNLOAD_LOCK_WAIT,
-        ["rustup", "target", "add", CROSS_ARCH1],
-    );
 
-    first.resume().is_ok();
-    second
-        .resume()
+    cx.config
+        .expect(["rustup", "target", "add", CROSS_ARCH1])
+        .await
         .with_stderr(snapbox::str![[r#"
 ...
-info: waiting for another rustup process to finish a download
-info: rolling back changes
-error: failed to install component: [..], detected conflict: [..]
+error: object `[..]` is already locked by another transaction
+
+"#]])
+        .is_err();
+
+    parked.resume().is_ok();
+}
+
+/// Two processes installing the same toolchain shouldn't race against each other.
+///
+/// See: <https://github.com/rust-lang/rustup/issues/4607>
+#[tokio::test]
+async fn concurrent_install_bails_out() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+
+    let _parked = cx.spawn_at(
+        CHECKPOINT_DOWNLOAD_BEFORE_RENAME,
+        ["rustup", "toolchain", "install", "nightly"],
+    );
+    cx.config
+        .expect(["rustup", "toolchain", "install", "nightly"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: syncing channel updates for nightly-[HOST_TUPLE]
+info: latest update on 2015-01-02 for version 1.3.0 (hash-nightly-2)
+error: object `[..]` is already locked by another transaction
 
 "#]])
         .is_err();
@@ -89,15 +106,12 @@ info: skipping cleanup of downloads & tmp directories used by another process
     parked.resume().is_ok();
 }
 
-/// TODO: A proxy launched while a modification is in flight. During this time, it sees a toolchain
-/// whose files and metadata disagree.
-///
-/// In this test, the `cargo` files are already gone, but the toolchain is still advertised as
-/// having the `cargo` component, hence the unhelpful message.
+/// When a proxy launches while a modification is in flight, it shouldn't see a toolchain in its
+/// transient state whose files and metadata disagree.
 ///
 /// See: <https://github.com/rust-lang/rust-clippy/issues/12763>
 #[tokio::test]
-async fn proxy_during_component_removal_sees_inconsistent_toolchain() {
+async fn proxy_during_component_removal_sees_consistent_toolchain() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -111,11 +125,11 @@ async fn proxy_during_component_removal_sees_inconsistent_toolchain() {
     cx.config
         .expect(["cargo", "--version"])
         .await
-        .with_stderr(snapbox::str![[r#"
-error: the 'cargo[EXE]' binary, normally provided by the 'cargo' component, is not applicable to the 'nightly-[HOST_TUPLE]' toolchain
+        .with_stdout(snapbox::str![[r#"
+1.3.0 (hash-nightly-2)
 
 "#]])
-        .is_err();
+        .is_ok();
 
     parked.resume().is_ok();
     cx.config
@@ -128,13 +142,12 @@ error: 'cargo[EXE]' is not installed for the toolchain 'nightly-[HOST_TUPLE]'.
         .is_err();
 }
 
-/// TODO: When uninstalling a toolchain while it is being installed, the process installing the
-/// toolchain is not aware of the race, so it happily considers a toolchain directory that lacks
-/// most of its files as fully installed.
+/// Uninstalling a toolchain while it is being installed shouldn't cause a broken toolchain to be
+/// left behind.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/988#issuecomment-593632709>
 #[tokio::test]
-async fn uninstall_during_install_leaves_broken_toolchain() {
+async fn uninstall_during_install_leaves_good_toolchain() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
 
     let parked = cx.spawn_at(
@@ -147,7 +160,6 @@ async fn uninstall_during_install_leaves_broken_toolchain() {
         .is_ok();
     parked.resume().is_ok();
 
-    // The toolchain shows up as installed...
     cx.config
         .expect(["rustup", "toolchain", "list"])
         .await
@@ -156,26 +168,21 @@ nightly-[HOST_TUPLE] (active, default)
 
 "#]])
         .is_ok();
-    // ... but it is not usable.
     cx.config
         .expect(["rustc", "--version"])
         .await
-        .with_stderr(snapbox::str![[r#"
-error: the 'rustc[EXE]' binary, normally provided by the 'rustc' component, is not applicable to the 'nightly-[HOST_TUPLE]' toolchain
+        .with_stdout(snapbox::str![[r#"
+1.3.0 (hash-nightly-2)
 
 "#]])
-        .is_err();
+        .is_ok();
 }
 
-/// TODO: A modification killed in the middle leaves files behind that the next attempt trips over,
-/// since the metadata that would have accounted for them was never written.
-///
-/// Unlike [`interrupted_install_can_be_retried()`], there is no "partially installed toolchain"
-/// recovery path for components, so the toolchain stays stuck.
+/// A modification killed in the middle shouldn't leave files that the next attempt can trip over.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/4400>
 #[tokio::test]
-async fn interrupted_component_add_cannot_be_retried() {
+async fn interrupted_component_add_can_be_retried() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -192,21 +199,29 @@ async fn interrupted_component_add_cannot_be_retried() {
         .expect(["rustup", "component", "add", "rust-src"])
         .await
         .with_stderr(snapbox::str![[r#"
-...
-error: failed to install component: 'rust-src', detected conflict: 'lib/rustlib/src/rust-src/foo.rs'
-...
+info: downloading component rust-src
+
 "#]])
-        .is_err();
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "list", "--installed"])
+        .await
+        .with_stdout(snapbox::str![[r#"
+cargo-[HOST_TUPLE]
+rust-docs-[HOST_TUPLE]
+rust-src
+rust-std-[HOST_TUPLE]
+rustc-[HOST_TUPLE]
+
+"#]])
+        .is_ok();
 }
 
-/// TODO: `rustup component add` races against another `rustup component add` of the same component.
-///
-/// The second process cannot tell that the first one is already installing the component, so it
-/// tries to install it again on top of the first one's files.
+/// `rustup component add` should not race against another `rustup component add` of the same component.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/3716>
 #[tokio::test]
-async fn concurrent_component_add_same_component_conflicts() {
+async fn concurrent_component_add_same_component_bails_out() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -221,21 +236,20 @@ async fn concurrent_component_add_same_component_conflicts() {
         .expect(["rustup", "component", "add", "rust-src"])
         .await
         .with_stderr(snapbox::str![[r#"
-...
-error: failed to install component: 'rust-src', detected conflict: 'lib/rustlib/src/rust-src/foo.rs'
-...
+error: object `[..]` is already locked by another transaction
+
 "#]])
         .is_err();
 
     parked.resume().is_ok();
 }
 
-/// TODO: This failure is similar to [`concurrent_component_add_same_component_conflicts()`], but on
-/// a component that provides a binary in `/bin`.
+/// This test is similar to [`concurrent_component_add_same_component_bails_out()`], but on a
+/// component that provides a binary in `/bin`.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/4465>
 #[tokio::test]
-async fn concurrent_component_add_same_component_conflicts_with_bin() {
+async fn concurrent_component_add_same_component_bails_out_with_bin() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -254,25 +268,20 @@ async fn concurrent_component_add_same_component_conflicts_with_bin() {
         .expect(["rustup", "component", "add", "cargo"])
         .await
         .with_stderr(snapbox::str![[r#"
-...
-error: failed to install component: 'cargo-[HOST_TUPLE]', detected conflict: 'bin/cargo[..]'
-...
+error: object `[..]` is already locked by another transaction
+
 "#]])
         .is_err();
 
     parked.resume().is_ok();
 }
 
-/// TODO: Two `rustup component add` of *different* components lose one of the writes to the
-/// toolchain's component list.
-///
-/// Each process reads the list at the start, then writes back its own view of it at the end. The
-/// first process to finish has its component forgotten by the second one, although its files are on
-/// disk. Adding it again then trips over its own files.
+/// Two `rustup component add` of *different* components shouldn't corrupt the global state of the
+/// toolchain.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/3530>
 #[tokio::test]
-async fn concurrent_component_add_different_components_loses_config_write() {
+async fn concurrent_component_add_different_components_bails_out() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -286,10 +295,13 @@ async fn concurrent_component_add_different_components_loses_config_write() {
     cx.config
         .expect(["rustup", "component", "add", "rust-analysis"])
         .await
-        .is_ok();
+        .with_stderr(snapbox::str![[r#"
+error: object `[..]` is already locked by another transaction
+
+"#]])
+        .is_err();
     parked.resume().is_ok();
 
-    // Both components should be listed here, but `rust-analysis` is gone.
     cx.config
         .expect(["rustup", "component", "list", "--installed"])
         .await
@@ -302,26 +314,13 @@ rustc-[HOST_TUPLE]
 
 "#]])
         .is_ok();
-    cx.config
-        .expect(["rustup", "component", "add", "rust-analysis"])
-        .await
-        .with_stderr(snapbox::str![[r#"
-...
-error: failed to install component: 'rust-analysis-[HOST_TUPLE]', detected conflict: 'lib/rustlib/[HOST_TUPLE]/analysis/libfoo.json'
-...
-"#]])
-        .is_err();
 }
 
-/// TODO: A component removal killed in the middle leaves a toolchain that still claims to have the
-/// component whose files are already gone.
-///
-/// `rustup component add` then considers the component up to date, so the only way out is to remove
-/// it first and then add it again.
+/// A component removal killed in the middle should have no visible effect on the toolchain.
 ///
 /// See: <https://github.com/rust-lang/rustup/issues/2417>
 #[tokio::test]
-async fn interrupted_component_remove_leaves_stale_component() {
+async fn interrupted_component_remove_remains_undone() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
         .expect(["rustup", "toolchain", "install", "nightly"])
@@ -337,11 +336,11 @@ async fn interrupted_component_remove_leaves_stale_component() {
     cx.config
         .expect(["cargo", "--version"])
         .await
-        .with_stderr(snapbox::str![[r#"
-error: the 'cargo[EXE]' binary, normally provided by the 'cargo' component, is not applicable to the 'nightly-[HOST_TUPLE]' toolchain
+        .with_stdout(snapbox::str![[r#"
+1.3.0 (hash-nightly-2)
 
 "#]])
-        .is_err();
+        .is_ok();
     cx.config
         .expect(["rustup", "component", "list", "--installed"])
         .await
@@ -358,7 +357,7 @@ info: component cargo is up to date
 
 "#]])
         .is_ok();
-    cx.config.expect(["cargo", "--version"]).await.is_err();
+    cx.config.expect(["cargo", "--version"]).await.is_ok();
 
     cx.config
         .expect(["rustup", "component", "remove", "cargo"])
