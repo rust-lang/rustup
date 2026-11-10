@@ -127,8 +127,6 @@ impl<'a> DownloadCfg<'a> {
             lock
         } else {
             info!("waiting for another rustup process to finish a download");
-            #[cfg(feature = "test")]
-            self.process.checkpoint(CHECKPOINT_DOWNLOAD_LOCK_WAIT);
             spawn_blocking(move || lock.lock().map(|()| lock)).await??
         };
 
@@ -598,9 +596,6 @@ impl ops::Deref for File {
 
 #[cfg(feature = "test")]
 pub const CHECKPOINT_DOWNLOAD_BEFORE_RENAME: &str = "download-before-rename";
-
-#[cfg(feature = "test")]
-pub const CHECKPOINT_DOWNLOAD_LOCK_WAIT: &str = "download-lock-wait";
 
 #[cfg(test)]
 mod tests {
