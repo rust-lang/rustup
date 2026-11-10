@@ -26,7 +26,7 @@ async fn interrupted_install_can_be_retried() {
 }
 
 #[tokio::test]
-async fn interrupted_install_cannot_be_cleaned_up() {
+async fn interrupted_install_can_be_cleaned_up() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.kill_at(
         CHECKPOINT_UPDATE_BEFORE_METADATA,
@@ -48,7 +48,7 @@ help: run 'rustup default stable' to download the latest stable release of Rust 
 ...
 "#]])
         .is_ok();
-    assert_eq!(tmp.read_dir().unwrap().count(), 1);
+    assert_eq!(tmp.read_dir().unwrap().count(), 0);
 }
 
 /// Two processes adding the same target to a toolchain shouldn't race against each other.
