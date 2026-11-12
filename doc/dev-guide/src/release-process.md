@@ -105,14 +105,16 @@ new [b]eta release or an official [r]elease:
    `$VER_NUM` already exists in `$BRANCH`'s `Cargo.toml` file. Then in a new PR
    targeting `$BRANCH`:
    1. Update `CHANGELOG.md` accordingly if necessary.
-   2. Update `rustup-init.sh` so that:
-      - The version number matches `$VER_NUM`.
-      - The commit shasum matches the latest commit on `$BRANCH`.
-   3. Update the test snapshot of `rustup-init.sh --help`.
-      At the moment of writing, this is done by running:
+   2. From the repository root, update `rustup-init.sh` using a freshly fetched
+      remote-tracking `$BRANCH` (replace `upstream` with
+      your remote for `rust-lang/rustup`):
       ```console
-      $ SNAPSHOTS=overwrite cargo test --features=test -- cli_rustup_init_ui
+      $ git fetch upstream
+      $ cargo xtask bump-init-sh upstream/$BRANCH
       ```
+      This reads the commit's date, checksum and rustup version, bumps the
+      metadata in `rustup-init.sh` accordingly, and runs the installer UI
+      tests to update `rustup-init.sh --help`'s snapshot.
 2. [b/r] After merging the PR made in the previous step:
    1. Pull the latest remote `$BRANCH` changes to the local `$BRANCH`.
    2. Hard-reset the local `stable` to `$BRANCH`'s tip.
