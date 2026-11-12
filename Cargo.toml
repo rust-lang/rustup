@@ -1,8 +1,22 @@
+[workspace]
+members = [".", "xtask"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1.0.69"
+jiff = { version = "1", default-features = false, features = ["std"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+toml = "1.0"
+
 [package]
 name = "rustup"
 version = "1.30.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
+edition.workspace = true
+license.workspace = true
 description = "Manage multiple rust installations with ease"
 keywords = ["rustup", "multirust", "install", "proxy"]
 repository = "https://github.com/rust-lang/rustup"
@@ -40,7 +54,7 @@ test = ["dep:snapbox", "dep:walkdir", "clap-cargo/testing_colors"]
 [dependencies]
 anstream = "1"
 anstyle = "1.0.11"
-anyhow = "1.0.69"
+anyhow.workspace = true
 cc = "1"
 clap = { version = "4", features = ["derive", "wrap_help", "string"] }
 clap-cargo = "0.19.0"
@@ -59,7 +73,7 @@ hyper = { version = "1.0", default-features = false, features = ["server", "http
 hyper-util = { version = "0.1.1", features = ["tokio"] }
 indicatif = "0.18"
 itertools = "0.15"
-jiff = { version = "1", default-features = false, features = ["std"] }
+jiff.workspace = true
 libc = "0.2"
 opener = "0.9.0"
 # `openssl` is used by the `reqwest` backend although it isn't imported by
@@ -79,8 +93,8 @@ rs_tracing = { version = "1.1", features = ["rs_tracing"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["logging", "aws_lc_rs", "tls12"] }
 rustls-platform-verifier = { version = "0.7", optional = true }
 same-file = "1"
-semver = "1.0"
-serde = { version = "1.0", features = ["derive"] }
+semver.workspace = true
+serde.workspace = true
 sha2 = "0.11"
 sharded-slab = "0.1.1"
 strsim = "0.11"
@@ -90,7 +104,7 @@ thiserror = "2"
 threadpool = "1"
 tokio = { version = "1.26.0", default-features = false, features = ["macros", "rt-multi-thread", "sync", "process", "io-util", "time"] }
 tokio-stream = "0.1.14"
-toml = "1.0"
+toml.workspace = true
 tracing = "0.1"
 tracing-log = "0.2"
 tracing-opentelemetry = { version = "0.34", optional = true }
