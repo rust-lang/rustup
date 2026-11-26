@@ -129,7 +129,7 @@ corresponding env file under [HOME_VAR]/.cargo.
 
 Consider running the right command for your shell (note the leading DOT):
 
-  . "[HOME_VAR]/.cargo/env" # For sh/ash/dash/pdksh
+  if [ -r "[HOME_VAR]/.cargo/env" ]; then . "[HOME_VAR]/.cargo/env"; fi # For sh/ash/dash/pdksh
 ...
 "#]],
     })
@@ -181,7 +181,7 @@ corresponding env file under [HOME_VAR]/.cargo.
 
 Consider running the right command for your shell (note the leading DOT):
 
-  . "[HOME_VAR]/.cargo/env" # For sh/ash/dash/pdksh
+  if [ -r "[HOME_VAR]/.cargo/env" ]; then . "[HOME_VAR]/.cargo/env"; fi # For sh/ash/dash/pdksh
 ...
 "#]],
     });
