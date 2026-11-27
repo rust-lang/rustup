@@ -221,6 +221,21 @@ pub(crate) enum VsInstallPlan {
     Manual,
 }
 
+impl VsInstallPlan {
+    pub(crate) fn new(host_tuple: &str, has_any_vs: bool) -> Self {
+        // Only try an automatic install if no Visual Studio is installed at all
+        // and we know which MSVC tools component to install for this host.
+        if has_any_vs {
+            return Self::Manual;
+        }
+        let component = match host_tuple.split('-').next() {
+            Some("x86_64" | "i686") => "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            _ => return Self::Manual,
+        };
+        Self::Automatic { component }
+    }
+}
+
 // Provide guidance about setting up MSVC if it doesn't appear to be
 // installed
 pub(crate) fn msvc_check(opts: &InstallOpts<'_>, process: &Process) -> Option<VsInstallPlan> {
@@ -238,18 +253,8 @@ pub(crate) fn msvc_check(opts: &InstallOpts<'_>, process: &Process) -> Option<Vs
     let have_msvc = find_tool(&host_tuple, "cl.exe").is_some();
     if installing_msvc && !have_msvc {
         // Visual Studio build tools are required.
-        // If the user does not have Visual Studio installed and their host
-        // machine is i686 or x86_64 then it's OK to try an auto install.
-        // Otherwise a manual install will be required.
         let has_any_vs = find_vs_version().is_ok();
-        let is_x86 = host_tuple.contains("i686") || host_tuple.contains("x86_64");
-        if is_x86 && !has_any_vs {
-            Some(VsInstallPlan::Automatic {
-                component: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-            })
-        } else {
-            Some(VsInstallPlan::Manual)
-        }
+        Some(VsInstallPlan::new(&host_tuple, has_any_vs))
     } else {
         None
     }
@@ -883,6 +888,26 @@ mod tests {
             Ok(()) => {}
             Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => {}
             Err(e) => panic!("failed to clear PATH: {e}"),
+        }
+    }
+
+    #[test]
+    fn vs_install_plan_new() {
+        const X64: VsInstallPlan = VsInstallPlan::Automatic {
+            component: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        };
+        const ARM64: VsInstallPlan = VsInstallPlan::Automatic {
+            component: "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
+        };
+        for (host, has_any_vs, expected) in [
+            ("x86_64-pc-windows-msvc", false, X64),
+            ("x86_64-pc-windows-msvc", true, VsInstallPlan::Manual),
+            ("i686-pc-windows-msvc", false, X64),
+            ("i686-pc-windows-msvc", true, VsInstallPlan::Manual),
+            ("i586-pc-windows-msvc", false, VsInstallPlan::Manual),
+            ("thumbv7a-pc-windows-msvc", false, VsInstallPlan::Manual),
+        ] {
+            assert_eq!(VsInstallPlan::new(host, has_any_vs), expected, "{host}");
         }
     }
 
