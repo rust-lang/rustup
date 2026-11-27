@@ -230,6 +230,7 @@ impl VsInstallPlan {
         }
         let component = match host_tuple.split('-').next() {
             Some("x86_64" | "i686") => "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            Some("aarch64") => "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
             _ => return Self::Manual,
         };
         Self::Automatic { component }
@@ -904,6 +905,8 @@ mod tests {
             ("x86_64-pc-windows-msvc", true, VsInstallPlan::Manual),
             ("i686-pc-windows-msvc", false, X64),
             ("i686-pc-windows-msvc", true, VsInstallPlan::Manual),
+            ("aarch64-pc-windows-msvc", false, ARM64),
+            ("aarch64-pc-windows-msvc", true, VsInstallPlan::Manual),
             ("i586-pc-windows-msvc", false, VsInstallPlan::Manual),
             ("thumbv7a-pc-windows-msvc", false, VsInstallPlan::Manual),
         ] {

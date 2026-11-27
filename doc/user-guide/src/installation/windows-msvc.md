@@ -6,7 +6,10 @@ For `msvc` targets these can be acquired through Visual Studio.
 ## Automatic install
 
 If you don't have Visual Studio already installed then [rustup-init] will offer to automatically install the prerequisites.
-Doing so means you can skip the rest of this page.
+This works on x64, x86 and ARM64 Windows, and installs the build tools for your
+machine's architecture.
+Doing so means you can skip the rest of this page. To cross-compile for another
+architecture, add its build tools later in Visual Studio Installer > Modify.
 However, it installs Visual Studio 2026 Community edition which may not be appropriate for all users.
 It is free for individuals, academic and open source use, but not for other uses, such as in proprietary enterprise software.
 Users should ask their organisation which edition is right for them.
@@ -83,7 +86,9 @@ This will includes all needed components for Rust:
 
 If you'd like a more minimal install (and won't be doing C++ development) then you can use the "Individual Components" tab to select just the essentials, which are:
 
-- MSVC Build Tools for x64/x86 (Latest) (in Visual Studio 2022: MSVC v143 - VS 2022 C++ x64/x86 build tools (Latest))
+- MSVC Build Tools for your machines architecture, e.g. in Visual Studio 2022:
+  - For x64/x86: MSVC v143 - VS 2022 C++ x64/x86 build tools (Latest)
+  - For ARM64: MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools (Latest)
 - Windows 11 SDK (10.0.22621.0)
 
 Note that the specific version of the Windows SDK doesn't matter for pure Rust code but if using C++ as well you'll likely want either the latest or whichever version is required by the C++ project (or both).
