@@ -107,11 +107,14 @@ pub(super) async fn maybe_install_msvc(
         return Ok(());
     }
 
-    if !matches!(plan, VsInstallPlan::Automatic if !quiet) {
-        md(term, MSVC_MESSAGE);
-        md(term, MSVC_MANUAL_INSTALL_MESSAGE);
-        return continue_prompt(process);
-    }
+    let component = match plan {
+        VsInstallPlan::Automatic { component } if !quiet => component,
+        VsInstallPlan::Automatic { .. } | VsInstallPlan::Manual => {
+            md(term, MSVC_MESSAGE);
+            md(term, MSVC_MANUAL_INSTALL_MESSAGE);
+            return continue_prompt(process);
+        }
+    };
 
     md(term, MSVC_AUTO_INSTALL_MESSAGE);
     match choose_vs_install(process)? {
@@ -123,7 +126,7 @@ pub(super) async fn maybe_install_msvc(
         }
     };
 
-    match try_install_msvc(opts, process).await {
+    match try_install_msvc(component, opts, process).await {
         Err(e) => {
             // Make sure the console doesn't exit before the user can
             // see the error and give the option to continue anyway.
@@ -178,9 +181,9 @@ These components can be acquired through a Visual Studio installer.
 
 "#;
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VsInstallPlan {
-    Automatic,
+    Automatic { component: &'static str },
     Manual,
 }
 
@@ -208,7 +211,9 @@ pub(crate) fn do_msvc_check(opts: &InstallOpts<'_>, process: &Process) -> Option
         let has_any_vs = windows_registry::find_vs_version().is_ok();
         let is_x86 = host_tuple.contains("i686") || host_tuple.contains("x86_64");
         if is_x86 && !has_any_vs {
-            Some(VsInstallPlan::Automatic)
+            Some(VsInstallPlan::Automatic {
+                component: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            })
         } else {
             Some(VsInstallPlan::Manual)
         }
@@ -265,6 +270,7 @@ pub(crate) enum ContinueInstall {
 /// Returns `Ok(ContinueInstall::No)` if installing Visual Studio was successful
 /// but the rustup install should not be continued at this time.
 pub(crate) async fn try_install_msvc(
+    component: &str,
     opts: &InstallOpts<'_>,
     process: &Process,
 ) -> Result<ContinueInstall> {
@@ -288,8 +294,8 @@ pub(crate) async fn try_install_msvc(
         .arg("--focusedUi")
         // Add the English language pack
         .args(["--addProductLang", "En-us"])
-        // Add the linker and C runtime libraries.
-        .args(["--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"]);
+        // Add the linker and C runtime libraries for the host architecture.
+        .args(["--add", component]);
 
     // It's possible an earlier or later version of the Windows SDK has been
     // installed separately from Visual Studio so installing it can be skipped.
