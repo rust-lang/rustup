@@ -285,6 +285,7 @@ async fn serve_and_open(
     let addr = listener
         .local_addr()
         .context("failed to read local address")?;
+    let initial_path = initial_path.strip_prefix(&root).unwrap_or(initial_path);
     let root = Arc::<Path>::from(root);
 
     let mut url = format!(
