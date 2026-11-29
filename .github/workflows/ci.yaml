@@ -1744,7 +1744,7 @@ jobs:
           git ls-files -- '*.sh' | xargs shellcheck -x -s dash
           git ls-files -- '*.bash' | xargs shellcheck -x -s bash
       - name: Install external formatters
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: taplo,oxfmt
           fallback: none
@@ -1839,7 +1839,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install mdbook
-        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         env:
           # renovate: datasource=crate depName=mdbook
           MDBOOK_VERSION: "0.5.2"
