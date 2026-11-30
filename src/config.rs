@@ -13,8 +13,8 @@ use tracing::{debug, info, trace, warn};
 use crate::{
     cli::{common, self_update::SelfUpdateMode},
     dist::{
-        self, ChannelToolchainName, DistOptions, PartialChannelToolchainName, PartialTargetTuple,
-        Profile, Switch, TargetTuple,
+        self, ChannelToolchainName, DistOptions, PartialChannelToolchainName, Profile, Switch,
+        TargetTuple,
     },
     errors::RustupError,
     fallback_settings::FallbackSettings,
@@ -924,12 +924,6 @@ impl OverrideCfg {
             Self::Custom(custom_name) => custom_name.into(),
             Self::Channel { toolchain, .. } => toolchain.complete(host_tuple)?.into(),
         })
-    }
-
-    pub(crate) fn qualify(&mut self, host_tuple: &TargetTuple) {
-        if let Self::Channel { toolchain, .. } = self {
-            toolchain.target = PartialTargetTuple::new(host_tuple).unwrap();
-        }
     }
 }
 
