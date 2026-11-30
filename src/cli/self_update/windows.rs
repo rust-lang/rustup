@@ -142,9 +142,7 @@ pub(super) async fn maybe_install_msvc(
                         // Make sure the console doesn't exit before the user can
                         // see the error and give the option to continue anyway.
                         report_error(&e, process);
-                        if !common::question_bool("\nContinue?", false, process)? {
-                            info!("aborting installation");
-                        }
+                        return continue_prompt(process);
                     }
                     Ok(ContinueInstall::No) => ensure_prompt(process)?,
                     _ => {}
@@ -152,20 +150,23 @@ pub(super) async fn maybe_install_msvc(
             }
             Some(VsInstallPlan::Manual) => {
                 md(term, MSVC_MANUAL_INSTALL_MESSAGE);
-                if !common::question_bool("\nContinue?", false, process)? {
-                    info!("aborting installation");
-                }
+                return continue_prompt(process);
             }
             None => {}
         }
     } else {
         md(term, MSVC_MESSAGE);
         md(term, MSVC_MANUAL_INSTALL_MESSAGE);
-        if !common::question_bool("\nContinue?", false, process)? {
-            info!("aborting installation");
-        }
+        return continue_prompt(process);
     }
 
+    Ok(())
+}
+
+fn continue_prompt(process: &Process) -> anyhow::Result<()> {
+    if !common::question_bool("\nContinue?", false, process)? {
+        info!("aborting installation");
+    }
     Ok(())
 }
 
