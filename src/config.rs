@@ -291,13 +291,6 @@ impl<'a> Cfg<'a> {
         }
     }
 
-    pub(crate) fn find_default(&self) -> anyhow::Result<Option<Toolchain<'_>>> {
-        Ok(self
-            .get_default()?
-            .map(|n| Toolchain::new(self, n.into()))
-            .transpose()?)
-    }
-
     pub(crate) async fn toolchain_from_partial(
         &self,
         toolchain: Option<(PartialChannelToolchainName, ActiveSource)>,
@@ -645,6 +638,13 @@ impl<'a> Cfg<'a> {
             }
             Err(e) => return Err(e.into()),
         })
+    }
+
+    pub(crate) fn find_default(&self) -> anyhow::Result<Option<Toolchain<'_>>> {
+        Ok(self
+            .get_default()?
+            .map(|n| Toolchain::new(self, n.into()))
+            .transpose()?)
     }
 
     /// Gets the configured default toolchain name in its resolved form, if any.
