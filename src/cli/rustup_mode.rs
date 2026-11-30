@@ -1737,7 +1737,7 @@ async fn toolchain_link(
     toolchain: &CustomToolchainName,
     src: &Path,
 ) -> anyhow::Result<ExitCode> {
-    cfg.ensure_toolchains_dir()?;
+    utils::ensure_dir_exists("toolchains", &cfg.toolchains_dir)?;
     let mut pathbuf = PathBuf::from(src);
 
     pathbuf.push("lib");

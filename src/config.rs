@@ -219,11 +219,6 @@ impl<'a> Cfg<'a> {
             .with(|s| Ok(s.profile.unwrap_or_default()))
     }
 
-    pub(crate) fn ensure_toolchains_dir(&self) -> Result<(), anyhow::Error> {
-        utils::ensure_dir_exists("toolchains", &self.toolchains_dir)?;
-        Ok(())
-    }
-    
     pub(crate) fn get_hash_file(
         &self,
         toolchain: &ChannelToolchainName,
