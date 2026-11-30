@@ -620,6 +620,16 @@ impl<'a> Cfg<'a> {
         Ok(Some(PartialToolchainName::from_str(toolchain)?))
     }
 
+    pub(crate) fn list_channels(
+        &self,
+    ) -> anyhow::Result<impl Iterator<Item = ChannelToolchain<'_>>> {
+        let toolchains = self.list_toolchains(true)?;
+        Ok(toolchains.into_iter().filter_map(|t| match t {
+            ToolchainName::Channel(n) => ChannelToolchain::new(self, n).ok(),
+            _ => None,
+        }))
+    }
+
     /// Lists all the installed toolchains.
     ///
     /// # Note
@@ -669,16 +679,6 @@ impl<'a> Cfg<'a> {
         }
 
         Ok(toolchains)
-    }
-
-    pub(crate) fn list_channels(
-        &self,
-    ) -> anyhow::Result<impl Iterator<Item = ChannelToolchain<'_>>> {
-        let toolchains = self.list_toolchains(true)?;
-        Ok(toolchains.into_iter().filter_map(|t| match t {
-            ToolchainName::Channel(n) => ChannelToolchain::new(self, n).ok(),
-            _ => None,
-        }))
     }
 
     /// Create an override for a toolchain
