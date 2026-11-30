@@ -223,21 +223,7 @@ impl<'a> Cfg<'a> {
         utils::ensure_dir_exists("toolchains", &self.toolchains_dir)?;
         Ok(())
     }
-
-    pub(crate) fn installed_paths<'b>(
-        &self,
-        desc: &ChannelToolchainName,
-        path: &'b Path,
-    ) -> anyhow::Result<Vec<InstalledPath<'b>>> {
-        Ok(vec![
-            InstalledPath::File {
-                name: "update hash",
-                path: self.get_hash_file(desc, false)?,
-            },
-            InstalledPath::Dir { path },
-        ])
-    }
-
+    
     pub(crate) fn get_hash_file(
         &self,
         toolchain: &ChannelToolchainName,
