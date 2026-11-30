@@ -21,6 +21,7 @@ use clap_cargo::style::{CONTEXT, ERROR, GOOD, HEADER, TRANSIENT, WARN};
 use clap_complete::Shell;
 use futures_util::stream::StreamExt;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 use tracing::{info, warn};
@@ -908,12 +909,80 @@ pub async fn main(
         warn!("no toolchain installed and no default toolchain set\n{DEFAULT_STABLE_HINT}");
     }
 
-    if should_notify && let Err(e) = cfg.notify_release() {
+    if should_notify && let Err(e) = notify_release(cfg) {
         warn!("could not check if there is a new Rust release: {e}");
     }
 
     Ok(exit_code)
 }
+
+/// Notifies a user with a hint whenever a new Rust release is available.
+/// This is only shown at max once per day and only if not in proxy mode.
+fn notify_release(cfg: &Cfg<'_>) -> anyhow::Result<()> {
+    if cfg.settings_file.with(|s| Ok(s.release_hint))? == Some(Switch::Disable) {
+        return Ok(());
+    }
+
+    let time_now = Timestamp::now();
+
+    // Limit notifications to at most once per day.
+    // This is checked before loading the manifest to avoid unnecessary disk I/O.
+    let last_notified = cfg.state_file.with(|s| {
+        Ok(Timestamp::from_second(
+            s.last_release_notified_secs.unwrap_or(0),
+        )?)
+    })?;
+    if time_now.saturating_sub(NOTIFY_INTERVAL_SECS.seconds())? < last_notified {
+        return Ok(());
+    }
+
+    let default_host = cfg.default_host_tuple()?;
+    let stable_desc = PartialChannelToolchainName::from_str("stable")?.complete(&default_host)?;
+    let stable = match ChannelToolchain::new(cfg, stable_desc) {
+        Ok(stable) => stable,
+        // If the `stable` toolchain is not installed, we don't notify the user.
+        Err(RustupError::ToolchainNotInstalled { .. }) => return Ok(()),
+        Err(e) => return Err(anyhow!(e).context("while looking for local stable toolchain")),
+    };
+    let release_date_str = match stable.get_manifestation() {
+        Ok(manifestation) => match manifestation.load_manifest_date() {
+            Ok(Some(date)) => date,
+            Ok(None) | Err(_) => FALLBACK_RELEASE_DATE.to_owned(),
+        },
+        Err(_) => FALLBACK_RELEASE_DATE.to_owned(),
+    };
+
+    let today = time_now.to_zoned_datetime(TimeZone::UTC).date();
+    let release_date = Date::strptime("%Y-%m-%d", &release_date_str).map_err(|e| {
+        let release_date_str = release_date_str
+            .chars()
+            .take(15)
+            .flat_map(char::escape_default)
+            .collect::<String>();
+        anyhow!(e).context(format!("could not parse release date '{release_date_str}'"))
+    })?;
+
+    // Skip the hint if fewer than 6 weeks have passed since the last known release.
+    if (today - release_date).get_days() < RELEASE_CYCLE_DAYS {
+        return Ok(());
+    }
+
+    cfg.state_file.with_mut(|s| {
+        s.last_release_notified_secs = Some((time_now - Timestamp::UNIX_EPOCH).as_secs());
+        Ok(())
+    })?;
+
+    writeln!(
+        cfg.process.stderr().lock(),
+        "hint: a new stable Rust release is available, run `rustup update stable` to install it"
+    )?;
+
+    Ok(())
+}
+
+const RELEASE_CYCLE_DAYS: i32 = 42;
+const NOTIFY_INTERVAL_SECS: i64 = 24 * 60 * 60;
+const FALLBACK_RELEASE_DATE: &str = "2026-04-17";
 
 async fn default_(
     cfg: &Cfg<'_>,
