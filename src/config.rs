@@ -366,6 +366,79 @@ impl<'a> Cfg<'a> {
         )
     }
 
+    pub(crate) async fn local_toolchain(
+        &self,
+        name: Option<(ToolchainNameOrPath, ActiveSource)>,
+    ) -> anyhow::Result<(Toolchain<'_>, ActiveSource)> {
+        match name {
+            Some((tc, source)) => {
+                let install_if_missing = self.should_auto_install()?;
+                let EnsureInstalled { inner: tc, status } =
+                    Toolchain::from_local(tc, install_if_missing, self).await?;
+                EnsureInstalled::new(tc.name(), status).warn_auto_install(self.process);
+                Ok((tc, source))
+            }
+            None => {
+                let (tc, source) = self
+                    .maybe_ensure_active_toolchain(None)
+                    .await?
+                    .ok_or_else(|| no_toolchain_error(self.process))?;
+                Ok((Toolchain::new(self, tc)?, source))
+            }
+        }
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub(crate) async fn ensure_active_toolchain(
+        &self,
+        force_non_host: bool,
+        verbose: bool,
+    ) -> anyhow::Result<(EnsureInstalled<ToolchainNameOrPath>, ActiveSource)> {
+        if let Some((override_config, source)) =
+            self.find_override_config(self.toolchain_override.as_ref())?
+        {
+            let default_host = self.default_host_tuple()?;
+            let toolchain = override_config
+                .clone()
+                .into_local_toolchain_name(&default_host)?;
+            let status = if let OverrideCfg::Channel {
+                toolchain,
+                components,
+                targets,
+                profile,
+            } = override_config
+            {
+                self.ensure_installed(
+                    &toolchain.complete(&default_host)?,
+                    components.unwrap_or_default(),
+                    targets.unwrap_or_default(),
+                    profile,
+                    force_non_host,
+                    verbose,
+                )
+                .await?
+                .status
+            } else {
+                Toolchain::with_source(self, toolchain.clone(), &source)?;
+                UpdateStatus::Unchanged
+            };
+            Ok((EnsureInstalled::new(toolchain, status), source))
+        } else if let Some(toolchain) = self.get_default()? {
+            let source = ActiveSource::Default;
+            let status = if let ToolchainName::Channel(desc) = &toolchain {
+                self.ensure_installed(desc, vec![], vec![], None, force_non_host, verbose)
+                    .await?
+                    .status
+            } else {
+                Toolchain::with_source(self, toolchain.clone().into(), &source)?;
+                UpdateStatus::Unchanged
+            };
+            Ok((EnsureInstalled::new(toolchain.into(), status), source))
+        } else {
+            Err(no_toolchain_error(self.process))
+        }
+    }
+
     pub(crate) fn find_override_config(
         &self,
         toolchain_override: Option<&Override<PartialToolchainNameOrPath>>,
@@ -514,79 +587,6 @@ impl<'a> Cfg<'a> {
         }
 
         Ok(None)
-    }
-
-    pub(crate) async fn local_toolchain(
-        &self,
-        name: Option<(ToolchainNameOrPath, ActiveSource)>,
-    ) -> anyhow::Result<(Toolchain<'_>, ActiveSource)> {
-        match name {
-            Some((tc, source)) => {
-                let install_if_missing = self.should_auto_install()?;
-                let EnsureInstalled { inner: tc, status } =
-                    Toolchain::from_local(tc, install_if_missing, self).await?;
-                EnsureInstalled::new(tc.name(), status).warn_auto_install(self.process);
-                Ok((tc, source))
-            }
-            None => {
-                let (tc, source) = self
-                    .maybe_ensure_active_toolchain(None)
-                    .await?
-                    .ok_or_else(|| no_toolchain_error(self.process))?;
-                Ok((Toolchain::new(self, tc)?, source))
-            }
-        }
-    }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    pub(crate) async fn ensure_active_toolchain(
-        &self,
-        force_non_host: bool,
-        verbose: bool,
-    ) -> anyhow::Result<(EnsureInstalled<ToolchainNameOrPath>, ActiveSource)> {
-        if let Some((override_config, source)) =
-            self.find_override_config(self.toolchain_override.as_ref())?
-        {
-            let default_host = self.default_host_tuple()?;
-            let toolchain = override_config
-                .clone()
-                .into_local_toolchain_name(&default_host)?;
-            let status = if let OverrideCfg::Channel {
-                toolchain,
-                components,
-                targets,
-                profile,
-            } = override_config
-            {
-                self.ensure_installed(
-                    &toolchain.complete(&default_host)?,
-                    components.unwrap_or_default(),
-                    targets.unwrap_or_default(),
-                    profile,
-                    force_non_host,
-                    verbose,
-                )
-                .await?
-                .status
-            } else {
-                Toolchain::with_source(self, toolchain.clone(), &source)?;
-                UpdateStatus::Unchanged
-            };
-            Ok((EnsureInstalled::new(toolchain, status), source))
-        } else if let Some(toolchain) = self.get_default()? {
-            let source = ActiveSource::Default;
-            let status = if let ToolchainName::Channel(desc) = &toolchain {
-                self.ensure_installed(desc, vec![], vec![], None, force_non_host, verbose)
-                    .await?
-                    .status
-            } else {
-                Toolchain::with_source(self, toolchain.clone().into(), &source)?;
-                UpdateStatus::Unchanged
-            };
-            Ok((EnsureInstalled::new(toolchain.into(), status), source))
-        } else {
-            Err(no_toolchain_error(self.process))
-        }
     }
 
     // Returns a Toolchain matching the given ChannelToolchainName, installing it and
