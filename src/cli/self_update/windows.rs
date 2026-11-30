@@ -133,33 +133,37 @@ pub(super) async fn maybe_install_msvc(
 
     if no_prompt {
         warn!("installing msvc toolchain without its prerequisites");
-    } else if !quiet && plan == VsInstallPlan::Automatic {
-        md(term, MSVC_AUTO_INSTALL_MESSAGE);
-        match choose_vs_install(process)? {
-            Some(VsInstallPlan::Automatic) => {
-                match try_install_msvc(opts, process).await {
-                    Err(e) => {
-                        // Make sure the console doesn't exit before the user can
-                        // see the error and give the option to continue anyway.
-                        report_error(&e, process);
-                        return continue_prompt(process);
-                    }
-                    Ok(ContinueInstall::No) => ensure_prompt(process)?,
-                    _ => {}
-                }
-            }
-            Some(VsInstallPlan::Manual) => {
-                md(term, MSVC_MANUAL_INSTALL_MESSAGE);
-                return continue_prompt(process);
-            }
-            None => {}
-        }
-    } else {
+        return Ok(());
+    }
+
+    if !matches!(plan, VsInstallPlan::Automatic if !quiet) {
         md(term, MSVC_MESSAGE);
         md(term, MSVC_MANUAL_INSTALL_MESSAGE);
         return continue_prompt(process);
     }
 
+    md(term, MSVC_AUTO_INSTALL_MESSAGE);
+    let Some(plan) = choose_vs_install(process)? else {
+        return Ok(());
+    };
+
+    match plan {
+        VsInstallPlan::Automatic => (),
+        VsInstallPlan::Manual => {
+            md(term, MSVC_MANUAL_INSTALL_MESSAGE);
+            return continue_prompt(process);
+        }
+    }
+    match try_install_msvc(opts, process).await {
+        Err(e) => {
+            // Make sure the console doesn't exit before the user can
+            // see the error and give the option to continue anyway.
+            report_error(&e, process);
+            return continue_prompt(process);
+        }
+        Ok(ContinueInstall::No) => ensure_prompt(process)?,
+        _ => {}
+    }
     Ok(())
 }
 
