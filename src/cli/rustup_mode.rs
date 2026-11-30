@@ -1307,9 +1307,7 @@ async fn update(
         exit_code &= common::update_all_channels(cfg, opts.force, opts.check).await?;
         exit_code &= self_update_mode.update(should_self_update, &dl_cfg).await?;
 
-        info!("cleaning up downloads & tmp directories");
-        utils::delete_dir_contents_following_links(&cfg.download_dir);
-        dl_cfg.tmp_cx.clean();
+        dl_cfg.clean_all();
     }
 
     Ok(exit_code)
