@@ -80,7 +80,13 @@ fn choice(max: u8, process: &Process) -> anyhow::Result<Option<u8>> {
     Ok(r)
 }
 
-pub(crate) fn choose_vs_install(process: &Process) -> anyhow::Result<Option<VsInstallPlan>> {
+/// Asks the user whether they want to auto-install the Visual Studio Community.
+///
+/// # Returns
+/// - `Some(true)` if the user wants to install automatically.
+/// - `Some(false)` if the user wants to install manually.
+/// - `None` if the user wants to skip the installation.
+pub(crate) fn choose_vs_install(process: &Process) -> anyhow::Result<Option<bool>> {
     writeln!(
         process.stdout().lock(),
         "\n1) Quick install via the Visual Studio Community installer"
@@ -112,12 +118,11 @@ pub(crate) fn choose_vs_install(process: &Process) -> anyhow::Result<Option<VsIn
         }
         writeln!(process.stdout().lock(), "Select option 1, 2 or 3")?;
     };
-    let plan = match choice {
-        1 => Some(VsInstallPlan::Automatic),
-        2 => Some(VsInstallPlan::Manual),
+    Ok(match choice {
+        1 => Some(true),
+        2 => Some(false),
         _ => None,
-    };
-    Ok(plan)
+    })
 }
 
 pub(super) async fn maybe_install_msvc(
@@ -143,17 +148,15 @@ pub(super) async fn maybe_install_msvc(
     }
 
     md(term, MSVC_AUTO_INSTALL_MESSAGE);
-    let Some(plan) = choose_vs_install(process)? else {
-        return Ok(());
-    };
-
-    match plan {
-        VsInstallPlan::Automatic => (),
-        VsInstallPlan::Manual => {
+    match choose_vs_install(process)? {
+        None => return Ok(()),
+        Some(true) => (),
+        Some(false) => {
             md(term, MSVC_MANUAL_INSTALL_MESSAGE);
             return continue_prompt(process);
         }
-    }
+    };
+
     match try_install_msvc(opts, process).await {
         Err(e) => {
             // Make sure the console doesn't exit before the user can
