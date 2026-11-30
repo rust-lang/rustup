@@ -574,9 +574,15 @@ impl<'a> Toolchain<'a> {
             true => {
                 info!("uninstalling toolchain {name}");
                 let installed_paths = match &name {
-                    ToolchainName::Custom(_) => Ok(vec![InstalledPath::Dir { path: &path }]),
-                    ToolchainName::Channel(desc) => cfg.installed_paths(desc, &path),
-                }?;
+                    ToolchainName::Custom(_) => vec![InstalledPath::Dir { path: &path }],
+                    ToolchainName::Channel(desc) => vec![
+                        InstalledPath::File {
+                            name: "update hash",
+                            path: cfg.get_hash_file(desc, false)?,
+                        },
+                        InstalledPath::Dir { path: &path },
+                    ],
+                };
                 for path in installed_paths {
                     match path {
                         InstalledPath::File { name, path } => {
