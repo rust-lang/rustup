@@ -31,323 +31,6 @@ use crate::{
     utils,
 };
 
-#[derive(Debug, ThisError)]
-enum OverrideFileConfigError {
-    #[error(
-        "empty toolchain override file detected. Please remove it, or else specify the desired toolchain properties in the file"
-    )]
-    Empty,
-    #[error("missing toolchain properties in toolchain override file")]
-    Invalid,
-    #[error("error parsing override file")]
-    Parsing,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub(crate) struct OverrideFile {
-    pub toolchain: ToolchainSection,
-}
-
-impl OverrideFile {
-    fn parse(contents: impl AsRef<str>, mode: ParseMode) -> anyhow::Result<Self> {
-        let contents = contents.as_ref();
-
-        match (contents.lines().count(), mode) {
-            (0, _) => Err(anyhow!(OverrideFileConfigError::Empty)),
-            (1, ParseMode::Both) => {
-                let channel = contents.trim();
-
-                if channel.is_empty() {
-                    Err(anyhow!(OverrideFileConfigError::Empty))
-                } else {
-                    Ok(channel.into())
-                }
-            }
-            _ => {
-                let override_file =
-                    toml::from_str::<Self>(contents).context(OverrideFileConfigError::Parsing)?;
-
-                if override_file.is_empty() {
-                    Err(anyhow!(OverrideFileConfigError::Invalid))
-                } else {
-                    Ok(override_file)
-                }
-            }
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.toolchain.is_empty()
-    }
-}
-
-#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub(crate) struct ToolchainSection {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    channel: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    path: Option<PathBuf>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub components: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub targets: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    profile: Option<String>,
-}
-
-impl ToolchainSection {
-    fn is_empty(&self) -> bool {
-        let Self {
-            channel,
-            path,
-            components,
-            targets,
-            profile,
-        } = self;
-
-        channel.is_none()
-            && path.is_none()
-            && components.is_none()
-            && targets.is_none()
-            && profile.is_none()
-    }
-}
-
-impl<T: Into<String>> From<T> for OverrideFile {
-    fn from(channel: T) -> Self {
-        let override_ = channel.into();
-        if Path::new(&override_).is_absolute() {
-            Self {
-                toolchain: ToolchainSection {
-                    path: Some(PathBuf::from(override_)),
-                    ..Default::default()
-                },
-            }
-        } else {
-            Self {
-                toolchain: ToolchainSection {
-                    channel: Some(override_),
-                    ..Default::default()
-                },
-            }
-        }
-    }
-}
-
-// Represents the source that determined the current active toolchain.
-#[derive(Clone, Debug)]
-pub(crate) enum ActiveSource {
-    Default,
-    Environment,
-    CommandLine,
-    OverrideDb(PathBuf),
-    ToolchainFile(PathBuf),
-}
-
-impl ActiveSource {
-    pub fn to_reason(&self) -> String {
-        match self {
-            Self::Default => String::from("it's the default toolchain"),
-            Self::Environment => {
-                String::from("overridden by environment variable RUSTUP_TOOLCHAIN")
-            }
-            Self::CommandLine => String::from("overridden by +toolchain on the command line"),
-            Self::OverrideDb(path) => format!("directory override for '{}'", path.display()),
-            Self::ToolchainFile(path) => format!("overridden by '{}'", path.display()),
-        }
-    }
-}
-
-impl Display for ActiveSource {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Default => "default",
-            Self::Environment => "env",
-            Self::CommandLine => "cli",
-            Self::OverrideDb(_) => "path-override",
-            Self::ToolchainFile(_) => "toolchain-file",
-        })
-    }
-}
-
-/// Represents the result of an operation that may ensure the installation of a certain toolchain.
-#[derive(Clone, Debug)]
-pub(crate) struct EnsureInstalled<T> {
-    pub inner: T,
-    pub status: UpdateStatus,
-}
-
-impl<T> EnsureInstalled<T> {
-    pub fn new(toolchain: T, status: UpdateStatus) -> Self {
-        Self {
-            inner: toolchain,
-            status,
-        }
-    }
-}
-
-impl<T: Display> EnsureInstalled<T> {
-    fn warn_auto_install(&self, process: &Process) {
-        // If we're already in a recursion, or we haven't just installed the active toolchain, then
-        // don't print the warning.
-        let recursions = process.var("RUST_RECURSION_COUNT");
-        if recursions.is_ok_and(|it| it != "0") || !matches!(self.status, UpdateStatus::Installed) {
-            return;
-        }
-
-        warn!(
-            "the missing active toolchain `{}` has been auto-installed",
-            self.inner,
-        );
-        warn!("this might cause rustup commands to take longer time to finish than expected");
-        info!("you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`");
-    }
-}
-
-impl<T> Deref for EnsureInstalled<T> {
-    type Target = T;
-
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
-}
-
-// Represents a toolchain override from a +toolchain command line option,
-// RUSTUP_TOOLCHAIN environment variable, or rust-toolchain.toml file etc. Can
-// include components and targets from a rust-toolchain.toml that should be
-// downloaded and installed.
-#[derive(Clone, Debug)]
-pub(crate) enum OverrideCfg {
-    PathBased(ToolchainPath),
-    Custom(CustomToolchainName),
-    Channel {
-        toolchain: PartialChannelToolchainName,
-        // To ensure preservation of the user's original intent in an override file, the below
-        // values are semantically different for `components` and `targets`:
-        // - `None` means that the user has specified no override.
-        // - `Some(_)` means that the user has set the override list (which may be empty).
-        components: Option<Vec<String>>,
-        targets: Option<Vec<String>>,
-        profile: Option<Profile>,
-    },
-}
-
-impl OverrideCfg {
-    fn from_file(cfg: &Cfg<'_>, file: OverrideFile) -> anyhow::Result<Self> {
-        let toolchain_name = match (file.toolchain.channel, file.toolchain.path) {
-            (Some(name), None) => Override::<PartialToolchainName>::from_str(&name)?,
-            (None, Some(path)) => {
-                if file.toolchain.targets.is_some()
-                    || file.toolchain.components.is_some()
-                    || file.toolchain.profile.is_some()
-                {
-                    bail!(
-                        "toolchain options are ignored for path toolchain ({})",
-                        path.display()
-                    )
-                }
-                // We -do not- support relative paths, they permit trivial
-                // completely arbitrary code execution in a directory.
-                // Longer term we'll not support path based toolchains at
-                // all, because they also permit arbitrary code execution,
-                // though with more challenges to exploit.
-                return Ok(Self::PathBased(ToolchainPath::try_from(&path as &Path)?));
-            }
-            (Some(channel), Some(path)) => {
-                bail!(
-                    "cannot specify both channel ({}) and path ({}) simultaneously",
-                    channel,
-                    path.display()
-                )
-            }
-            (None, None) => Override::Explicit(
-                cfg.get_default_resolvable()?
-                    .ok_or_else(|| no_toolchain_error(cfg.process))?,
-            ),
-        };
-        let toolchain_name = toolchain_name.resolve(cfg)?;
-        Ok(match toolchain_name {
-            PartialToolchainName::Channel(desc) => Self::Channel {
-                toolchain: desc,
-                components: file.toolchain.components,
-                targets: file.toolchain.targets,
-                profile: file
-                    .toolchain
-                    .profile
-                    .as_deref()
-                    .map(Profile::from_str)
-                    .transpose()?,
-            },
-            PartialToolchainName::Custom(name) => Self::Custom(name),
-        })
-    }
-
-    fn into_local_toolchain_name(
-        self,
-        host_tuple: &TargetTuple,
-    ) -> anyhow::Result<ToolchainNameOrPath> {
-        Ok(match self {
-            Self::PathBased(path_based_name) => path_based_name.into(),
-            Self::Custom(custom_name) => custom_name.into(),
-            Self::Channel { toolchain, .. } => toolchain.complete(host_tuple)?.into(),
-        })
-    }
-
-    pub(crate) fn qualify(&mut self, host_tuple: &TargetTuple) {
-        if let Self::Channel { toolchain, .. } = self {
-            toolchain.target = PartialTargetTuple::new(host_tuple).unwrap();
-        }
-    }
-}
-
-impl From<PartialToolchainName> for OverrideCfg {
-    fn from(value: PartialToolchainName) -> Self {
-        match value {
-            PartialToolchainName::Channel(desc) => Self::Channel {
-                toolchain: desc,
-                components: None,
-                targets: None,
-                profile: None,
-            },
-            PartialToolchainName::Custom(name) => Self::Custom(name),
-        }
-    }
-}
-
-impl From<PartialToolchainNameOrPath> for OverrideCfg {
-    fn from(value: PartialToolchainNameOrPath) -> Self {
-        match value {
-            PartialToolchainNameOrPath::Named(name) => Self::from(name),
-            PartialToolchainNameOrPath::Path(path_name) => Self::PathBased(path_name),
-        }
-    }
-}
-
-impl From<OverrideCfg> for OverrideFile {
-    fn from(value: OverrideCfg) -> Self {
-        let mut ts = ToolchainSection::default();
-        match value {
-            OverrideCfg::PathBased(path) => ts.path = Some(path.into()),
-            OverrideCfg::Custom(name) => ts.channel = Some(name.to_string()),
-            OverrideCfg::Channel {
-                toolchain,
-                components,
-                targets,
-                profile,
-            } => {
-                ts.channel = Some(toolchain.to_string());
-                ts.components = components;
-                ts.targets = targets;
-                ts.profile = profile.map(|p| p.to_string());
-            }
-        };
-        Self { toolchain: ts }
-    }
-}
-
-#[cfg(unix)]
-pub(crate) const UNIX_FALLBACK_SETTINGS: &str = "/etc/rustup/settings.toml";
-
 pub(crate) struct Cfg<'a> {
     pub profile_override: Option<Profile>,
     pub rustup_dir: PathBuf,
@@ -1229,6 +912,284 @@ impl Debug for Cfg<'_> {
     }
 }
 
+// Represents a toolchain override from a +toolchain command line option,
+// RUSTUP_TOOLCHAIN environment variable, or rust-toolchain.toml file etc. Can
+// include components and targets from a rust-toolchain.toml that should be
+// downloaded and installed.
+#[derive(Clone, Debug)]
+pub(crate) enum OverrideCfg {
+    PathBased(ToolchainPath),
+    Custom(CustomToolchainName),
+    Channel {
+        toolchain: PartialChannelToolchainName,
+        // To ensure preservation of the user's original intent in an override file, the below
+        // values are semantically different for `components` and `targets`:
+        // - `None` means that the user has specified no override.
+        // - `Some(_)` means that the user has set the override list (which may be empty).
+        components: Option<Vec<String>>,
+        targets: Option<Vec<String>>,
+        profile: Option<Profile>,
+    },
+}
+
+impl OverrideCfg {
+    fn from_file(cfg: &Cfg<'_>, file: OverrideFile) -> anyhow::Result<Self> {
+        let toolchain_name = match (file.toolchain.channel, file.toolchain.path) {
+            (Some(name), None) => Override::<PartialToolchainName>::from_str(&name)?,
+            (None, Some(path)) => {
+                if file.toolchain.targets.is_some()
+                    || file.toolchain.components.is_some()
+                    || file.toolchain.profile.is_some()
+                {
+                    bail!(
+                        "toolchain options are ignored for path toolchain ({})",
+                        path.display()
+                    )
+                }
+                // We -do not- support relative paths, they permit trivial
+                // completely arbitrary code execution in a directory.
+                // Longer term we'll not support path based toolchains at
+                // all, because they also permit arbitrary code execution,
+                // though with more challenges to exploit.
+                return Ok(Self::PathBased(ToolchainPath::try_from(&path as &Path)?));
+            }
+            (Some(channel), Some(path)) => {
+                bail!(
+                    "cannot specify both channel ({}) and path ({}) simultaneously",
+                    channel,
+                    path.display()
+                )
+            }
+            (None, None) => Override::Explicit(
+                cfg.get_default_resolvable()?
+                    .ok_or_else(|| no_toolchain_error(cfg.process))?,
+            ),
+        };
+        let toolchain_name = toolchain_name.resolve(cfg)?;
+        Ok(match toolchain_name {
+            PartialToolchainName::Channel(desc) => Self::Channel {
+                toolchain: desc,
+                components: file.toolchain.components,
+                targets: file.toolchain.targets,
+                profile: file
+                    .toolchain
+                    .profile
+                    .as_deref()
+                    .map(Profile::from_str)
+                    .transpose()?,
+            },
+            PartialToolchainName::Custom(name) => Self::Custom(name),
+        })
+    }
+
+    fn into_local_toolchain_name(
+        self,
+        host_tuple: &TargetTuple,
+    ) -> anyhow::Result<ToolchainNameOrPath> {
+        Ok(match self {
+            Self::PathBased(path_based_name) => path_based_name.into(),
+            Self::Custom(custom_name) => custom_name.into(),
+            Self::Channel { toolchain, .. } => toolchain.complete(host_tuple)?.into(),
+        })
+    }
+
+    pub(crate) fn qualify(&mut self, host_tuple: &TargetTuple) {
+        if let Self::Channel { toolchain, .. } = self {
+            toolchain.target = PartialTargetTuple::new(host_tuple).unwrap();
+        }
+    }
+}
+
+impl From<PartialToolchainName> for OverrideCfg {
+    fn from(value: PartialToolchainName) -> Self {
+        match value {
+            PartialToolchainName::Channel(desc) => Self::Channel {
+                toolchain: desc,
+                components: None,
+                targets: None,
+                profile: None,
+            },
+            PartialToolchainName::Custom(name) => Self::Custom(name),
+        }
+    }
+}
+
+impl From<PartialToolchainNameOrPath> for OverrideCfg {
+    fn from(value: PartialToolchainNameOrPath) -> Self {
+        match value {
+            PartialToolchainNameOrPath::Named(name) => Self::from(name),
+            PartialToolchainNameOrPath::Path(path_name) => Self::PathBased(path_name),
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct OverrideFile {
+    pub toolchain: ToolchainSection,
+}
+
+impl OverrideFile {
+    fn parse(contents: impl AsRef<str>, mode: ParseMode) -> anyhow::Result<Self> {
+        let contents = contents.as_ref();
+
+        match (contents.lines().count(), mode) {
+            (0, _) => Err(anyhow!(OverrideFileConfigError::Empty)),
+            (1, ParseMode::Both) => {
+                let channel = contents.trim();
+
+                if channel.is_empty() {
+                    Err(anyhow!(OverrideFileConfigError::Empty))
+                } else {
+                    Ok(channel.into())
+                }
+            }
+            _ => {
+                let override_file =
+                    toml::from_str::<Self>(contents).context(OverrideFileConfigError::Parsing)?;
+
+                if override_file.is_empty() {
+                    Err(anyhow!(OverrideFileConfigError::Invalid))
+                } else {
+                    Ok(override_file)
+                }
+            }
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.toolchain.is_empty()
+    }
+}
+
+impl<T: Into<String>> From<T> for OverrideFile {
+    fn from(channel: T) -> Self {
+        let override_ = channel.into();
+        if Path::new(&override_).is_absolute() {
+            Self {
+                toolchain: ToolchainSection {
+                    path: Some(PathBuf::from(override_)),
+                    ..Default::default()
+                },
+            }
+        } else {
+            Self {
+                toolchain: ToolchainSection {
+                    channel: Some(override_),
+                    ..Default::default()
+                },
+            }
+        }
+    }
+}
+
+impl From<OverrideCfg> for OverrideFile {
+    fn from(value: OverrideCfg) -> Self {
+        let mut ts = ToolchainSection::default();
+        match value {
+            OverrideCfg::PathBased(path) => ts.path = Some(path.into()),
+            OverrideCfg::Custom(name) => ts.channel = Some(name.to_string()),
+            OverrideCfg::Channel {
+                toolchain,
+                components,
+                targets,
+                profile,
+            } => {
+                ts.channel = Some(toolchain.to_string());
+                ts.components = components;
+                ts.targets = targets;
+                ts.profile = profile.map(|p| p.to_string());
+            }
+        };
+        Self { toolchain: ts }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct ToolchainSection {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub components: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
+}
+
+impl ToolchainSection {
+    fn is_empty(&self) -> bool {
+        let Self {
+            channel,
+            path,
+            components,
+            targets,
+            profile,
+        } = self;
+
+        channel.is_none()
+            && path.is_none()
+            && components.is_none()
+            && targets.is_none()
+            && profile.is_none()
+    }
+}
+
+#[derive(Debug, ThisError)]
+enum OverrideFileConfigError {
+    #[error(
+        "empty toolchain override file detected. Please remove it, or else specify the desired toolchain properties in the file"
+    )]
+    Empty,
+    #[error("missing toolchain properties in toolchain override file")]
+    Invalid,
+    #[error("error parsing override file")]
+    Parsing,
+}
+
+/// Represents the result of an operation that may ensure the installation of a certain toolchain.
+#[derive(Clone, Debug)]
+pub(crate) struct EnsureInstalled<T> {
+    pub inner: T,
+    pub status: UpdateStatus,
+}
+
+impl<T> EnsureInstalled<T> {
+    pub fn new(toolchain: T, status: UpdateStatus) -> Self {
+        Self {
+            inner: toolchain,
+            status,
+        }
+    }
+}
+
+impl<T: Display> EnsureInstalled<T> {
+    fn warn_auto_install(&self, process: &Process) {
+        // If we're already in a recursion, or we haven't just installed the active toolchain, then
+        // don't print the warning.
+        let recursions = process.var("RUST_RECURSION_COUNT");
+        if recursions.is_ok_and(|it| it != "0") || !matches!(self.status, UpdateStatus::Installed) {
+            return;
+        }
+
+        warn!(
+            "the missing active toolchain `{}` has been auto-installed",
+            self.inner,
+        );
+        warn!("this might cause rustup commands to take longer time to finish than expected");
+        info!("you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`");
+    }
+}
+
+impl<T> Deref for EnsureInstalled<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
 /// Contrary to `settings.toml`, this file is not intended to be user-facing
 /// and is intended to merely persistently story rustup's internal state.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1296,6 +1257,42 @@ pub(crate) fn no_toolchain_error(process: &Process) -> anyhow::Error {
     RustupError::ToolchainNotSelected(process.name().unwrap_or_else(|| "Rust".into())).into()
 }
 
+// Represents the source that determined the current active toolchain.
+#[derive(Clone, Debug)]
+pub(crate) enum ActiveSource {
+    Default,
+    Environment,
+    CommandLine,
+    OverrideDb(PathBuf),
+    ToolchainFile(PathBuf),
+}
+
+impl ActiveSource {
+    pub fn to_reason(&self) -> String {
+        match self {
+            Self::Default => String::from("it's the default toolchain"),
+            Self::Environment => {
+                String::from("overridden by environment variable RUSTUP_TOOLCHAIN")
+            }
+            Self::CommandLine => String::from("overridden by +toolchain on the command line"),
+            Self::OverrideDb(path) => format!("directory override for '{}'", path.display()),
+            Self::ToolchainFile(path) => format!("overridden by '{}'", path.display()),
+        }
+    }
+}
+
+impl Display for ActiveSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Default => "default",
+            Self::Environment => "env",
+            Self::CommandLine => "cli",
+            Self::OverrideDb(_) => "path-override",
+            Self::ToolchainFile(_) => "toolchain-file",
+        })
+    }
+}
+
 /// Specifies how a `rust-toolchain`/`rust-toolchain.toml` configuration file should be parsed.
 enum ParseMode {
     /// Only permit TOML format in a configuration file.
@@ -1319,6 +1316,9 @@ pub(crate) enum InstalledPath<'a> {
 const RELEASE_CYCLE_DAYS: i32 = 42;
 const NOTIFY_INTERVAL_SECS: i64 = 24 * 60 * 60;
 const FALLBACK_RELEASE_DATE: &str = "2026-04-17";
+
+#[cfg(unix)]
+pub(crate) const UNIX_FALLBACK_SETTINGS: &str = "/etc/rustup/settings.toml";
 
 #[cfg(test)]
 mod tests {
