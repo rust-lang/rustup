@@ -49,6 +49,33 @@ pub(crate) struct OverrideFile {
 }
 
 impl OverrideFile {
+    fn parse(contents: impl AsRef<str>, mode: ParseMode) -> anyhow::Result<Self> {
+        let contents = contents.as_ref();
+
+        match (contents.lines().count(), mode) {
+            (0, _) => Err(anyhow!(OverrideFileConfigError::Empty)),
+            (1, ParseMode::Both) => {
+                let channel = contents.trim();
+
+                if channel.is_empty() {
+                    Err(anyhow!(OverrideFileConfigError::Empty))
+                } else {
+                    Ok(channel.into())
+                }
+            }
+            _ => {
+                let override_file =
+                    toml::from_str::<Self>(contents).context(OverrideFileConfigError::Parsing)?;
+
+                if override_file.is_empty() {
+                    Err(anyhow!(OverrideFileConfigError::Invalid))
+                } else {
+                    Ok(override_file)
+                }
+            }
+        }
+    }
+
     fn is_empty(&self) -> bool {
         self.toolchain.is_empty()
     }
@@ -752,13 +779,12 @@ impl<'a> Cfg<'a> {
 
             // XXX Should not return the unvalidated contents; but a new
             // internal only safe struct
-            let override_file =
-                Cfg::parse_override_file(contents, parse_mode).with_context(|| {
-                    RustupError::ParsingFile {
-                        name: "override",
-                        path: toolchain_file.clone(),
-                    }
-                })?;
+            let override_file = OverrideFile::parse(contents, parse_mode).with_context(|| {
+                RustupError::ParsingFile {
+                    name: "override",
+                    path: toolchain_file.clone(),
+                }
+            })?;
             if let Some(toolchain_name_str) = &override_file.toolchain.channel {
                 let toolchain_override =
                     Override::<PartialToolchainName>::from_str(toolchain_name_str.as_str())
@@ -807,36 +833,6 @@ impl<'a> Cfg<'a> {
         }
 
         Ok(None)
-    }
-
-    fn parse_override_file<S: AsRef<str>>(
-        contents: S,
-        parse_mode: ParseMode,
-    ) -> anyhow::Result<OverrideFile> {
-        let contents = contents.as_ref();
-
-        match (contents.lines().count(), parse_mode) {
-            (0, _) => Err(anyhow!(OverrideFileConfigError::Empty)),
-            (1, ParseMode::Both) => {
-                let channel = contents.trim();
-
-                if channel.is_empty() {
-                    Err(anyhow!(OverrideFileConfigError::Empty))
-                } else {
-                    Ok(channel.into())
-                }
-            }
-            _ => {
-                let override_file = toml::from_str::<OverrideFile>(contents)
-                    .context(OverrideFileConfigError::Parsing)?;
-
-                if override_file.is_empty() {
-                    Err(anyhow!(OverrideFileConfigError::Invalid))
-                } else {
-                    Ok(override_file)
-                }
-            }
-        }
     }
 
     pub(crate) async fn local_toolchain(
@@ -1332,7 +1328,7 @@ mod tests {
     fn parse_legacy_toolchain_file() {
         let contents = "nightly-2020-07-10";
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1356,7 +1352,7 @@ targets = [ "wasm32-unknown-unknown", "thumbv2-none-eabi" ]
 profile = "default"
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1380,7 +1376,7 @@ profile = "default"
 channel = "nightly-2020-07-10"
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1401,7 +1397,7 @@ channel = "nightly-2020-07-10"
 path = "foobar"
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1422,7 +1418,7 @@ path = "foobar"
 profile = "minimal"
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::OnlyToml);
+        let result = OverrideFile::parse(contents, ParseMode::OnlyToml);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1444,7 +1440,7 @@ channel = "nightly-2020-07-10"
 components = []
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1466,7 +1462,7 @@ channel = "nightly-2020-07-10"
 targets = []
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1487,7 +1483,7 @@ targets = []
 components = [ "rustfmt" ]
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert_eq!(
             result.unwrap(),
             OverrideFile {
@@ -1508,7 +1504,7 @@ components = [ "rustfmt" ]
 [toolchain]
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert!(matches!(
             result.unwrap_err().downcast::<OverrideFileConfigError>(),
             Ok(OverrideFileConfigError::Invalid)
@@ -1519,7 +1515,7 @@ components = [ "rustfmt" ]
     fn parse_empty_toolchain_file() {
         let contents = "";
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert!(matches!(
             result.unwrap_err().downcast::<OverrideFileConfigError>(),
             Ok(OverrideFileConfigError::Empty)
@@ -1530,7 +1526,7 @@ components = [ "rustfmt" ]
     fn parse_whitespace_toolchain_file() {
         let contents = "   ";
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert!(matches!(
             result.unwrap_err().downcast::<OverrideFileConfigError>(),
             Ok(OverrideFileConfigError::Empty)
@@ -1543,7 +1539,7 @@ components = [ "rustfmt" ]
 channel = nightly
 "#;
 
-        let result = Cfg::parse_override_file(contents, ParseMode::Both);
+        let result = OverrideFile::parse(contents, ParseMode::Both);
         assert!(matches!(
             result.unwrap_err().downcast::<OverrideFileConfigError>(),
             Ok(OverrideFileConfigError::Parsing)
