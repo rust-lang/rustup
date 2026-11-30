@@ -211,6 +211,13 @@ impl<'a> DownloadCfg<'a> {
         Ok(())
     }
 
+    /// Deletes everything in the download and temp directories.
+    pub(crate) fn clean_all(&self) {
+        info!("cleaning up downloads & tmp directories");
+        utils::delete_dir_contents_following_links(self.download_dir);
+        self.tmp_cx.clean();
+    }
+
     pub(crate) async fn download_hash(&self, url: &str) -> anyhow::Result<String> {
         let hash_url = utils::parse_url(&(url.to_owned() + ".sha256"))?;
         let hash_file = self.tmp_cx.new_file()?;
