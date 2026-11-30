@@ -123,20 +123,26 @@ pub(crate) fn choose_vs_install(process: &Process) -> anyhow::Result<Option<bool
     })
 }
 
+/// Attempts to install MSVC if it is not already installed.
+///
+/// # Returns
+/// - `Ok(true)` if the installation should continue
+/// - `Ok(false)` if the installation is explicitly rejected by the user.
+/// - `Err(_)` if an error occurred during the installation.
 pub(super) async fn maybe_install_msvc(
     term: &mut ColorableTerminal,
     no_prompt: bool,
     quiet: bool,
     opts: &InstallOpts<'_>,
     process: &Process,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let Some(plan) = opts.vs_install_plan(process) else {
-        return Ok(());
+        return Ok(true);
     };
 
     if no_prompt {
         warn!("installing msvc toolchain without its prerequisites");
-        return Ok(());
+        return Ok(true);
     }
 
     let component = match plan {
@@ -150,7 +156,7 @@ pub(super) async fn maybe_install_msvc(
 
     md(term, MSVC_AUTO_INSTALL_MESSAGE);
     match choose_vs_install(process)? {
-        None => return Ok(()),
+        None => return Ok(true),
         Some(true) => (),
         Some(false) => {
             md(term, MSVC_MANUAL_INSTALL_MESSAGE);
@@ -168,14 +174,15 @@ pub(super) async fn maybe_install_msvc(
         Ok(ContinueInstall::No) => ensure_prompt(process)?,
         _ => {}
     }
-    Ok(())
+    Ok(true)
 }
 
-fn continue_prompt(process: &Process) -> anyhow::Result<()> {
-    if !common::question_bool("\nContinue?", false, process)? {
+fn continue_prompt(process: &Process) -> anyhow::Result<bool> {
+    let should_continue = common::question_bool("\nContinue?", false, process)?;
+    if !should_continue {
         info!("aborting installation");
     }
-    Ok(())
+    Ok(should_continue)
 }
 
 static MSVC_MESSAGE: &str = r#"# Rust Visual C++ prerequisites
