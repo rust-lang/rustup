@@ -36,7 +36,7 @@ pub(crate) struct Cfg<'a> {
     pub(crate) state_file: StateFile,
     fallback_settings: Option<FallbackSettings>,
     pub toolchains_dir: PathBuf,
-    update_hash_dir: PathBuf,
+    pub update_hash_dir: PathBuf,
     pub download_dir: PathBuf,
     pub toolchain_override: Option<Override<PartialToolchainNameOrPath>>,
     env_override: Option<Override<PartialToolchainNameOrPath>>,
@@ -248,47 +248,6 @@ impl<'a> Cfg<'a> {
         }
 
         Ok(self.update_hash_dir.join(toolchain.to_string()))
-    }
-
-    #[tracing::instrument(level = "trace", skip_all)]
-    pub(crate) fn upgrade_data(&self) -> anyhow::Result<()> {
-        let current_version = self.settings_file.with(|s| Ok(s.version))?;
-        if current_version == MetadataVersion::default() {
-            info!("nothing to upgrade: metadata version is already '{current_version}'");
-            return Ok(());
-        }
-
-        info!(
-            "upgrading metadata version from {current_version} to {}",
-            MetadataVersion::default()
-        );
-        match current_version {
-            MetadataVersion::V2 => {
-                // The toolchain installation format changed. Just delete them all.
-                warn!(
-                    "this upgrade will remove all existing toolchains; you will need to reinstall them"
-                );
-
-                let dirs = utils::read_dir("toolchains", &self.toolchains_dir)?;
-                for dir in dirs {
-                    let dir = dir.context("IO Error reading toolchains")?;
-                    utils::remove_dir("toolchain", &dir.path())?;
-                }
-
-                // Also delete the update hashes
-                let files = utils::read_dir("update hashes", &self.update_hash_dir)?;
-                for file in files {
-                    let file = file.context("IO Error reading update hashes")?;
-                    utils::remove_file("update hash", &file.path())?;
-                }
-
-                self.settings_file.with_mut(|s| {
-                    s.version = MetadataVersion::default();
-                    Ok(())
-                })
-            }
-            MetadataVersion::V12 => unreachable!(),
-        }
     }
 
     pub(crate) async fn toolchain_from_partial(

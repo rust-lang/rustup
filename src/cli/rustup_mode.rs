@@ -51,6 +51,7 @@ use crate::{
     errors::{DEFAULT_STABLE_HINT, RustupError},
     install::{InstallMethod, UpdateStatus},
     process::{ColorableTerminal, Process},
+    settings::MetadataVersion,
     toolchain::{
         ChannelToolchain, CustomToolchainName, Override, PartialToolchainName,
         PartialToolchainNameOrPath, Toolchain, ToolchainName, ToolchainNameOrPath,
@@ -881,7 +882,7 @@ pub async fn main(
                 no_prompt,
                 no_modify_path,
             } => self_update::uninstall(no_prompt, no_modify_path, cfg),
-            SelfSubcmd::UpgradeData => cfg.upgrade_data().map(|_| ExitCode::SUCCESS),
+            SelfSubcmd::UpgradeData => upgrade_data(cfg).map(|_| ExitCode::SUCCESS),
         },
         RustupSubcmd::Set { subcmd } => match subcmd {
             SetSubcmd::DefaultHost { host_tuple } => cfg
@@ -914,6 +915,47 @@ pub async fn main(
     }
 
     Ok(exit_code)
+}
+
+#[tracing::instrument(level = "trace", skip_all)]
+fn upgrade_data(cfg: &Cfg<'_>) -> anyhow::Result<()> {
+    let current_version = cfg.settings_file.with(|s| Ok(s.version))?;
+    if current_version == MetadataVersion::default() {
+        info!("nothing to upgrade: metadata version is already '{current_version}'");
+        return Ok(());
+    }
+
+    info!(
+        "upgrading metadata version from {current_version} to {}",
+        MetadataVersion::default()
+    );
+    match current_version {
+        MetadataVersion::V2 => {
+            // The toolchain installation format changed. Just delete them all.
+            warn!(
+                "this upgrade will remove all existing toolchains; you will need to reinstall them"
+            );
+
+            let dirs = utils::read_dir("toolchains", &cfg.toolchains_dir)?;
+            for dir in dirs {
+                let dir = dir.context("IO Error reading toolchains")?;
+                utils::remove_dir("toolchain", &dir.path())?;
+            }
+
+            // Also delete the update hashes
+            let files = utils::read_dir("update hashes", &cfg.update_hash_dir)?;
+            for file in files {
+                let file = file.context("IO Error reading update hashes")?;
+                utils::remove_file("update hash", &file.path())?;
+            }
+
+            cfg.settings_file.with_mut(|s| {
+                s.version = MetadataVersion::default();
+                Ok(())
+            })
+        }
+        MetadataVersion::V12 => unreachable!(),
+    }
 }
 
 /// Notifies a user with a hint whenever a new Rust release is available.
