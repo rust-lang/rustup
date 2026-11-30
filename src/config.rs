@@ -1,13 +1,11 @@
 use std::{
     fmt::{self, Debug, Display},
-    io::Write,
     ops::Deref,
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use anyhow::{Context, anyhow, bail};
-use jiff::{Timestamp, ToSpan as _, civil::Date, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 use thiserror::Error as ThisError;
 use tracing::{debug, info, trace, warn};
@@ -35,7 +33,7 @@ pub(crate) struct Cfg<'a> {
     pub profile_override: Option<Profile>,
     pub rustup_dir: PathBuf,
     pub settings_file: SettingsFile,
-    state_file: StateFile,
+    pub(crate) state_file: StateFile,
     fallback_settings: Option<FallbackSettings>,
     pub toolchains_dir: PathBuf,
     update_hash_dir: PathBuf,
@@ -784,71 +782,6 @@ impl<'a> Cfg<'a> {
         self.settings_file
             .with(|s| Ok(default_host_tuple(s, self.process)))
     }
-
-    /// Notifies a user with a hint whenever a new Rust release is available.
-    /// This is only shown at max once per day and only if not in proxy mode.
-    pub(crate) fn notify_release(&self) -> anyhow::Result<()> {
-        if self.settings_file.with(|s| Ok(s.release_hint))? == Some(Switch::Disable) {
-            return Ok(());
-        }
-
-        let time_now = Timestamp::now();
-
-        // Limit notifications to at most once per day.
-        // This is checked before loading the manifest to avoid unnecessary disk I/O.
-        let last_notified = self.state_file.with(|s| {
-            Ok(Timestamp::from_second(
-                s.last_release_notified_secs.unwrap_or(0),
-            )?)
-        })?;
-        if time_now.saturating_sub(NOTIFY_INTERVAL_SECS.seconds())? < last_notified {
-            return Ok(());
-        }
-
-        let default_host = self.default_host_tuple()?;
-        let stable_desc =
-            PartialChannelToolchainName::from_str("stable")?.complete(&default_host)?;
-        let stable = match ChannelToolchain::new(self, stable_desc) {
-            Ok(stable) => stable,
-            // If the `stable` toolchain is not installed, we don't notify the user.
-            Err(RustupError::ToolchainNotInstalled { .. }) => return Ok(()),
-            Err(e) => return Err(anyhow!(e).context("while looking for local stable toolchain")),
-        };
-        let release_date_str = match stable.get_manifestation() {
-            Ok(manifestation) => match manifestation.load_manifest_date() {
-                Ok(Some(date)) => date,
-                Ok(None) | Err(_) => FALLBACK_RELEASE_DATE.to_owned(),
-            },
-            Err(_) => FALLBACK_RELEASE_DATE.to_owned(),
-        };
-
-        let today = time_now.to_zoned_datetime(TimeZone::UTC).date();
-        let release_date = Date::strptime("%Y-%m-%d", &release_date_str).map_err(|e| {
-            let release_date_str = release_date_str
-                .chars()
-                .take(15)
-                .flat_map(char::escape_default)
-                .collect::<String>();
-            anyhow!(e).context(format!("could not parse release date '{release_date_str}'"))
-        })?;
-
-        // Skip the hint if fewer than 6 weeks have passed since the last known release.
-        if (today - release_date).get_days() < RELEASE_CYCLE_DAYS {
-            return Ok(());
-        }
-
-        self.state_file.with_mut(|s| {
-            s.last_release_notified_secs = Some((time_now - Timestamp::UNIX_EPOCH).as_secs());
-            Ok(())
-        })?;
-
-        writeln!(
-            self.process.stderr().lock(),
-            "hint: a new stable Rust release is available, run `rustup update stable` to install it"
-        )?;
-
-        Ok(())
-    }
 }
 
 /// The root path of the release server, without the `/dist` suffix.
@@ -1184,7 +1117,7 @@ impl<T> Deref for EnsureInstalled<T> {
 /// Contrary to `settings.toml`, this file is not intended to be user-facing
 /// and is intended to merely persistently story rustup's internal state.
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct StateFile {
+pub(crate) struct StateFile {
     path: PathBuf,
 }
 
@@ -1209,11 +1142,17 @@ impl StateFile {
         Ok(())
     }
 
-    fn with<T, F: FnOnce(&State) -> anyhow::Result<T>>(&self, f: F) -> anyhow::Result<T> {
+    pub(crate) fn with<T, F: FnOnce(&State) -> anyhow::Result<T>>(
+        &self,
+        f: F,
+    ) -> anyhow::Result<T> {
         f(&self.load()?)
     }
 
-    fn with_mut<T, F: FnOnce(&mut State) -> anyhow::Result<T>>(&self, f: F) -> anyhow::Result<T> {
+    pub(crate) fn with_mut<T, F: FnOnce(&mut State) -> anyhow::Result<T>>(
+        &self,
+        f: F,
+    ) -> anyhow::Result<T> {
         let mut state = self.load()?;
         let result = f(&mut state)?;
         self.store(&state)?;
@@ -1222,9 +1161,9 @@ impl StateFile {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-struct State {
+pub(crate) struct State {
     #[serde(skip_serializing_if = "Option::is_none")]
-    last_release_notified_secs: Option<i64>,
+    pub(crate) last_release_notified_secs: Option<i64>,
 }
 
 impl State {
@@ -1303,10 +1242,6 @@ pub(crate) enum InstalledPath<'a> {
     File { name: &'static str, path: PathBuf },
     Dir { path: &'a Path },
 }
-
-const RELEASE_CYCLE_DAYS: i32 = 42;
-const NOTIFY_INTERVAL_SECS: i64 = 24 * 60 * 60;
-const FALLBACK_RELEASE_DATE: &str = "2026-04-17";
 
 #[cfg(unix)]
 pub(crate) const UNIX_FALLBACK_SETTINGS: &str = "/etc/rustup/settings.toml";
