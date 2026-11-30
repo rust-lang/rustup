@@ -44,7 +44,7 @@ use crate::{
     command, component_for_bin,
     config::{ActiveSource, Cfg, OverrideCfg, OverrideFile},
     dist::{
-        DistOptions, PartialChannelToolchainName, Profile, Switch, TargetTuple,
+        DistOptions, PartialChannelToolchainName, PartialTargetTuple, Profile, Switch, TargetTuple,
         download::DownloadCfg,
         manifest::{Component, ManifestWithHash},
     },
@@ -1789,8 +1789,8 @@ fn pin_active_toolchain(qualified: bool, cfg: &Cfg<'_>) -> anyhow::Result<ExitCo
                 (OverrideCfg::from(default), components_and_targets)
             }
         };
-    if qualified {
-        r#override.qualify(&default_host);
+    if qualified && let OverrideCfg::Channel { toolchain, .. } = &mut r#override {
+        toolchain.target = PartialTargetTuple::new(&default_host).unwrap();
     }
 
     let mut r#override = OverrideFile::from(r#override);
