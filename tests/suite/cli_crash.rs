@@ -59,3 +59,39 @@ error: failed to install component: [..], detected conflict: [..]
 "#]])
         .is_err();
 }
+
+/// TODO: `rustup update` ends by emptying `downloads/` and `tmp/`, including the files that
+/// another process is still working on.
+///
+/// See: <https://github.com/rust-lang/rustup/issues/5287>
+#[tokio::test]
+async fn update_during_concurrent_download() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "default", "nightly"])
+        .await
+        .is_ok();
+
+    let parked = cx.spawn_at(
+        CHECKPOINT_DOWNLOAD_BEFORE_RENAME,
+        ["rustup", "target", "add", CROSS_ARCH1],
+    );
+    cx.config
+        .expect(["rustup", "update", "--no-self-update"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+...
+info: cleaning up downloads & tmp directories
+
+"#]])
+        .is_ok();
+
+    parked
+        .resume()
+        .with_stderr(snapbox::str![[r#"
+...
+error: component download failed for [..]: could not rename 'downloaded' file from '[..].partial' to '[..]':[..]
+...
+"#]])
+        .is_err();
+}
