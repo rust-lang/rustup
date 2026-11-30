@@ -24,7 +24,7 @@ use crate::{
     errors::RustupError,
     install::{InstallMethod, UpdateStatus},
     process::Process,
-    toolchain::{Toolchain, ToolchainName, ToolchainNameOrPath},
+    toolchain::{ChannelToolchain, Toolchain, ToolchainName, ToolchainNameOrPath},
     utils::{self, ExitCode},
 };
 
@@ -234,7 +234,7 @@ pub(crate) async fn update_all_channels(
     check: bool,
 ) -> anyhow::Result<ExitCode> {
     let profile = cfg.get_profile()?;
-    let channels = cfg.list_tracking_channels()?;
+    let channels = list_tracking_channels(cfg)?;
 
     // Run a pre-check to determine which channels have updates available.
     let channels_with_manifests = join_all(channels.into_iter().map(|d| async move {
@@ -302,6 +302,20 @@ pub(crate) async fn update_all_channels(
     }
 
     Ok(exit_code)
+}
+
+pub(super) fn list_tracking_channels<'a>(
+    cfg: &'a Cfg<'a>,
+) -> anyhow::Result<Vec<ChannelToolchain<'a>>> {
+    let mut channels = cfg
+        .list_channels()?
+        .filter(|c| c.desc().is_tracking())
+        .collect::<Vec<_>>();
+
+    // HACK: `.sort_by_key()` is impossible here without cloning.
+    // See: <https://users.rust-lang.org/t/cannot-call-vec-sort-by-key-without-cloning-data/60455/4>
+    channels.sort_by(|n, m| n.desc().cmp(m.desc()));
+    Ok(channels)
 }
 
 /// Print a list of items (targets or components) to stdout.
