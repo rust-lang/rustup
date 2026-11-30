@@ -43,6 +43,8 @@ use std::{
 
 use anstyle::Style;
 use anyhow::{Context, anyhow};
+#[cfg(windows)]
+use cc::windows_registry::{find_tool, find_vs_version};
 use clap::{ValueEnum, builder::PossibleValue};
 use clap_cargo::style::{GOOD, WARN};
 use itertools::Itertools;
@@ -454,6 +456,31 @@ impl InstallOpts<'_> {
             self.profile,
             if !self.no_modify_path { "yes" } else { "no" }
         )
+    }
+
+    // Provide guidance about setting up MSVC if it doesn't appear to be
+    // installed
+    #[cfg(windows)]
+    fn vs_install_plan(&self, process: &Process) -> Option<windows::VsInstallPlan> {
+        // Test suite skips this since it's env dependent
+        if process.var("RUSTUP_INIT_SKIP_MSVC_CHECK").is_ok() {
+            return None;
+        }
+
+        let host_tuple = if let Some(tuple) = self.default_host_tuple.as_ref() {
+            tuple.to_owned()
+        } else {
+            TargetTuple::from_host_or_build(process).to_string()
+        };
+        let installing_msvc = host_tuple.contains("msvc");
+        let have_msvc = find_tool(&host_tuple, "cl.exe").is_some();
+        if installing_msvc && !have_msvc {
+            // Visual Studio build tools are required.
+            let has_any_vs = find_vs_version().is_ok();
+            Some(windows::VsInstallPlan::new(&host_tuple, has_any_vs))
+        } else {
+            None
+        }
     }
 }
 
