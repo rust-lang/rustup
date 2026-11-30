@@ -745,64 +745,65 @@ impl<'a> Cfg<'a> {
                 }
             };
 
-            if let Ok(contents) = contents {
-                // XXX Should not return the unvalidated contents; but a new
-                // internal only safe struct
-                let override_file =
-                    Cfg::parse_override_file(contents, parse_mode).with_context(|| {
-                        RustupError::ParsingFile {
-                            name: "override",
-                            path: toolchain_file.clone(),
-                        }
-                    })?;
-                if let Some(toolchain_name_str) = &override_file.toolchain.channel {
-                    let toolchain_override =
-                        Override::<PartialToolchainName>::from_str(toolchain_name_str.as_str())
-                            .map_err(|_| {
-                                anyhow!(
-                                    "invalid toolchain name detected in override file '{}'",
-                                    toolchain_file.display()
-                                )
-                            })?;
-                    let toolchain_name = toolchain_override.resolve(self)?;
-                    let default_host = default_host_tuple(settings, self.process);
-                    // Do not permit architecture/os selection in channels as
-                    // these are host specific and toolchain files are portable.
-                    if let PartialToolchainName::Channel(name) = &toolchain_name
-                        && !name.target.is_empty()
-                    {
-                        // Permit fully qualified names IFF the toolchain is installed. TODO(robertc): consider
-                        // disabling this and backing out https://github.com/rust-lang/rustup/pull/2141 (but provide
-                        // the base name in the error to help users)
-                        let resolved_name = &ToolchainName::from_str(toolchain_name_str)?;
-                        if !self
-                            .list_toolchains(true)?
-                            .iter()
-                            .any(|s| s == resolved_name)
-                        {
-                            return Err(anyhow!(format!("target tuple in channel name '{name}'")));
-                        }
-                    }
+            let Ok(contents) = contents else {
+                dir = d.parent();
+                continue;
+            };
 
-                    // XXX: this awkwardness deals with settings file being locked already
-                    let toolchain_name = toolchain_name.complete(&default_host)?;
-                    if !toolchain_name.exists(self)?
-                        && matches!(toolchain_name, ToolchainName::Custom(_))
+            // XXX Should not return the unvalidated contents; but a new
+            // internal only safe struct
+            let override_file =
+                Cfg::parse_override_file(contents, parse_mode).with_context(|| {
+                    RustupError::ParsingFile {
+                        name: "override",
+                        path: toolchain_file.clone(),
+                    }
+                })?;
+            if let Some(toolchain_name_str) = &override_file.toolchain.channel {
+                let toolchain_override =
+                    Override::<PartialToolchainName>::from_str(toolchain_name_str.as_str())
+                        .map_err(|_| {
+                            anyhow!(
+                                "invalid toolchain name detected in override file '{}'",
+                                toolchain_file.display()
+                            )
+                        })?;
+                let toolchain_name = toolchain_override.resolve(self)?;
+                let default_host = default_host_tuple(settings, self.process);
+                // Do not permit architecture/os selection in channels as
+                // these are host specific and toolchain files are portable.
+                if let PartialToolchainName::Channel(name) = &toolchain_name
+                    && !name.target.is_empty()
+                {
+                    // Permit fully qualified names IFF the toolchain is installed. TODO(robertc): consider
+                    // disabling this and backing out https://github.com/rust-lang/rustup/pull/2141 (but provide
+                    // the base name in the error to help users)
+                    let resolved_name = &ToolchainName::from_str(toolchain_name_str)?;
+                    if !self
+                        .list_toolchains(true)?
+                        .iter()
+                        .any(|s| s == resolved_name)
                     {
-                        bail!(
-                            "custom toolchain '{}' specified in override file '{}' is not installed",
-                            toolchain_name,
-                            toolchain_file.display()
-                        )
+                        return Err(anyhow!(format!("target tuple in channel name '{name}'")));
                     }
                 }
 
-                let source = ActiveSource::ToolchainFile(toolchain_file);
-                let override_cfg = OverrideCfg::from_file(self, override_file)?;
-                return Ok(Some((override_cfg, source)));
+                // XXX: this awkwardness deals with settings file being locked already
+                let toolchain_name = toolchain_name.complete(&default_host)?;
+                if !toolchain_name.exists(self)?
+                    && matches!(toolchain_name, ToolchainName::Custom(_))
+                {
+                    bail!(
+                        "custom toolchain '{}' specified in override file '{}' is not installed",
+                        toolchain_name,
+                        toolchain_file.display()
+                    )
+                }
             }
 
-            dir = d.parent();
+            let source = ActiveSource::ToolchainFile(toolchain_file);
+            let override_cfg = OverrideCfg::from_file(self, override_file)?;
+            return Ok(Some((override_cfg, source)));
         }
 
         Ok(None)
