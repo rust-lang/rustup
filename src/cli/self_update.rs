@@ -157,7 +157,9 @@ impl InstallOpts<'_> {
         let mut term = process.stdout();
 
         #[cfg(windows)]
-        windows::maybe_install_msvc(&mut term, no_prompt, quiet, &self, process).await?;
+        if !windows::maybe_install_msvc(&mut term, no_prompt, quiet, &self, process).await? {
+            return Ok(ExitCode::SUCCESS);
+        }
 
         if !no_prompt {
             let msg = pre_install_msg(self.no_modify_path, process)?;
