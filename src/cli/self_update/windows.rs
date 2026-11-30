@@ -17,7 +17,6 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use cc::windows_registry::{find_tool, find_vs_version};
 use itertools::Itertools;
 use tracing::{info, warn};
 #[cfg(any(test, feature = "test"))]
@@ -52,7 +51,6 @@ use super::{
 };
 use crate::{
     cli::{common, errors::CliError, markdown::md},
-    dist::TargetTuple,
     download::DownloadOptions,
     process::{ColorableTerminal, Process},
     utils,
@@ -132,7 +130,7 @@ pub(super) async fn maybe_install_msvc(
     opts: &InstallOpts<'_>,
     process: &Process,
 ) -> anyhow::Result<()> {
-    let Some(plan) = msvc_check(opts, process) else {
+    let Some(plan) = opts.vs_install_plan(process) else {
         return Ok(());
     };
 
@@ -234,30 +232,6 @@ impl VsInstallPlan {
             _ => return Self::Manual,
         };
         Self::Automatic { component }
-    }
-}
-
-// Provide guidance about setting up MSVC if it doesn't appear to be
-// installed
-pub(crate) fn msvc_check(opts: &InstallOpts<'_>, process: &Process) -> Option<VsInstallPlan> {
-    // Test suite skips this since it's env dependent
-    if process.var("RUSTUP_INIT_SKIP_MSVC_CHECK").is_ok() {
-        return None;
-    }
-
-    let host_tuple = if let Some(tuple) = opts.default_host_tuple.as_ref() {
-        tuple.to_owned()
-    } else {
-        TargetTuple::from_host_or_build(process).to_string()
-    };
-    let installing_msvc = host_tuple.contains("msvc");
-    let have_msvc = find_tool(&host_tuple, "cl.exe").is_some();
-    if installing_msvc && !have_msvc {
-        // Visual Studio build tools are required.
-        let has_any_vs = find_vs_version().is_ok();
-        Some(VsInstallPlan::new(&host_tuple, has_any_vs))
-    } else {
-        None
     }
 }
 
@@ -375,7 +349,7 @@ pub(crate) async fn try_install_msvc(
                 // It's possible that the installer returned a non-zero exit code
                 // even though the required components were successfully installed.
                 // In that case we warn about the error but continue on.
-                let have_msvc = msvc_check(opts, process).is_none();
+                let have_msvc = opts.vs_install_plan(process).is_none();
                 let has_libs = has_windows_sdk_libs(process);
                 if have_msvc && has_libs {
                     warn!("Visual Studio is installed but a problem occurred during installation");
