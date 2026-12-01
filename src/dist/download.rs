@@ -11,6 +11,7 @@ use std::{
 use anyhow::{Context, anyhow};
 use indicatif::{MultiProgress, ProgressBar, ProgressBarIter, ProgressDrawTarget, ProgressStyle};
 use sha2::{Digest, Sha256};
+use tokio::task::spawn_blocking;
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -24,7 +25,7 @@ use crate::{
     download::{DownloadOptions, should_keep_partial},
     errors::RustupError,
     process::Process,
-    utils,
+    utils::{self, LockFile},
 };
 
 const UPDATE_HASH_LEN: usize = 20;
@@ -102,6 +103,16 @@ impl<'a> DownloadCfg<'a> {
         status: &DownloadStatus,
     ) -> anyhow::Result<File> {
         utils::ensure_dir_exists("Download Directory", self.download_dir)?;
+        let lock = LockFile::open(self.download_dir.join(format!("{hash}.lock")))?;
+        let _lock = if lock.try_lock()? {
+            lock
+        } else {
+            info!("waiting for another rustup process to finish a download");
+            #[cfg(feature = "test")]
+            self.process.checkpoint(CHECKPOINT_DOWNLOAD_LOCK_WAIT);
+            spawn_blocking(move || lock.lock().map(|()| lock)).await??
+        };
+
         let target_file = self.download_dir.join(Path::new(hash));
         let partial_file_path = self.partial_file_path(hash);
         let partial_file_existed = partial_file_path.exists();
@@ -548,3 +559,6 @@ impl ops::Deref for File {
 
 #[cfg(feature = "test")]
 pub const CHECKPOINT_DOWNLOAD_BEFORE_RENAME: &str = "download-before-rename";
+
+#[cfg(feature = "test")]
+pub const CHECKPOINT_DOWNLOAD_LOCK_WAIT: &str = "download-lock-wait";
