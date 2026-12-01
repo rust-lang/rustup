@@ -545,21 +545,16 @@ impl<'a> Cfg<'a> {
         }
         let components: Vec<_> = components.iter().map(AsRef::as_ref).collect();
         let targets: Vec<_> = targets.iter().map(AsRef::as_ref).collect();
-        let mut options = DistOptions::new(
-            &components,
-            &targets,
-            toolchain,
-            match profile {
-                Some(p) => p,
-                None => self.get_profile()?,
-            },
-            false,
-            self,
-        )?;
+        let profile = match profile {
+            Some(p) => p,
+            None => self.get_profile()?,
+        };
+        let options =
+            |force| DistOptions::new(&components, &targets, toolchain, profile, force, self);
 
         Ok(match ChannelToolchain::new(self, toolchain.clone()) {
             Err(RustupError::ToolchainNotInstalled { .. }) => {
-                let tc = ChannelToolchain::install(options).await?;
+                let tc = ChannelToolchain::install(options(false)?).await?;
                 EnsureInstalled::new(tc.inner.into(), tc.status)
             }
             Ok(distributable) => {
@@ -567,8 +562,7 @@ impl<'a> Cfg<'a> {
                     info!("using existing install for {toolchain}");
                 }
                 let status = if !distributable.components_exist(&components, &targets)? {
-                    options.force = true;
-                    InstallMethod::Dist(options.for_update(&distributable, false))
+                    InstallMethod::Dist(options(true)?.for_update(&distributable, false))
                         .install(None)
                         .await?
                 } else {
