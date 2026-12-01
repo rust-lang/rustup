@@ -36,6 +36,8 @@ pub struct DownloadCfg<'a> {
     pub(super) tracker: DownloadTracker,
     pub permit_copy_rename: bool,
     pub process: &'a Process,
+    /// Held for as long as the download and temp directories are in use.
+    dirs_lock: LockFile,
 }
 
 impl<'a> DownloadCfg<'a> {
@@ -58,12 +60,15 @@ impl<'a> DownloadCfg<'a> {
         display_progress: bool,
         process: &'a Process,
     ) -> anyhow::Result<Self> {
+        let dirs_lock = LockFile::open(download_dir.with_extension("lock"))?;
+        dirs_lock.lock_shared()?;
         Ok(Self {
             tmp_cx,
             download_dir,
             tracker: DownloadTracker::new(display_progress, process),
             permit_copy_rename: process.permit_copy_rename(),
             process,
+            dirs_lock,
         })
     }
 
@@ -211,11 +216,21 @@ impl<'a> DownloadCfg<'a> {
         Ok(())
     }
 
-    /// Deletes everything in the download and temp directories.
-    pub(crate) fn clean_all(&self) {
+    /// Deletes everything in the download and temp directories, unless another process is
+    /// using them.
+    pub(crate) fn clean_all(self) -> anyhow::Result<()> {
+        // The exclusive lock would never be granted over our own shared one.
+        drop(self.dirs_lock);
+        let lock = LockFile::open(self.download_dir.with_extension("lock"))?;
+        if !lock.try_lock()? {
+            info!("skipping cleanup of downloads & tmp directories used by another process");
+            return Ok(());
+        }
+
         info!("cleaning up downloads & tmp directories");
         utils::delete_dir_contents_following_links(self.download_dir);
         self.tmp_cx.clean();
+        Ok(())
     }
 
     pub(crate) async fn download_hash(&self, url: &str) -> anyhow::Result<String> {
@@ -583,3 +598,37 @@ pub const CHECKPOINT_DOWNLOAD_BEFORE_RENAME: &str = "download-before-rename";
 
 #[cfg(feature = "test")]
 pub const CHECKPOINT_DOWNLOAD_LOCK_WAIT: &str = "download-lock-wait";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process::TestProcess;
+
+    #[test]
+    fn clean_all_spares_directories_in_use() {
+        let home = tempfile::tempdir().unwrap();
+        let download_dir = home.path().join("downloads");
+        let tmp_cx = Arc::new(temp::Context::new(
+            home.path().join("tmp"),
+            DEFAULT_DIST_SERVER,
+        ));
+        let tp = TestProcess::default();
+        let download_cfg =
+            || DownloadCfg::with_dirs(&download_dir, tmp_cx.clone(), false, &tp.process).unwrap();
+
+        let user = download_cfg();
+        fs::create_dir(&download_dir).unwrap();
+        let download = download_dir.join("download");
+        fs::write(&download, "").unwrap();
+        let temp_file = tmp_cx.new_file().unwrap();
+
+        download_cfg().clean_all().unwrap();
+        assert!(download.exists());
+        assert!(temp_file.exists());
+
+        drop(user);
+        download_cfg().clean_all().unwrap();
+        assert!(!download.exists());
+        assert!(!temp_file.exists());
+    }
+}

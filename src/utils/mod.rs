@@ -54,6 +54,12 @@ impl LockFile {
         raw::lock(&self.file).with_context(|| format!("failed to lock '{}'", self.path.display()))
     }
 
+    /// Takes the shared lock, waiting for any exclusive holder to release it.
+    pub(crate) fn lock_shared(&self) -> anyhow::Result<()> {
+        raw::lock_shared(&self.file)
+            .with_context(|| format!("failed to lock '{}'", self.path.display()))
+    }
+
     /// Takes the exclusive lock if nobody else holds it, and returns whether it did.
     pub(crate) fn try_lock(&self) -> anyhow::Result<bool> {
         match raw::try_lock(&self.file) {

@@ -1307,7 +1307,9 @@ async fn update(
         exit_code &= common::update_all_channels(cfg, opts.force, opts.check).await?;
         exit_code &= self_update_mode.update(should_self_update, &dl_cfg).await?;
 
-        dl_cfg.clean_all();
+        if let Err(error) = dl_cfg.clean_all() {
+            warn!("unable to clean up downloads & tmp directories: {error:#}");
+        }
     }
 
     Ok(exit_code)
