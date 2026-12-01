@@ -123,18 +123,6 @@ pub(crate) fn append_file(name: &'static str, path: &Path, line: &str) -> anyhow
     })
 }
 
-pub(crate) fn write_line(
-    name: &'static str,
-    mut file: impl Write,
-    path: &Path,
-    line: &str,
-) -> anyhow::Result<()> {
-    writeln!(file, "{line}").with_context(|| RustupError::WritingFile {
-        name,
-        path: path.to_path_buf(),
-    })
-}
-
 pub(crate) fn write_str(
     name: &'static str,
     file: &mut File,

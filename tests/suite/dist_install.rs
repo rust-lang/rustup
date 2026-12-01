@@ -1,4 +1,7 @@
-use std::{fs::File, io::Write};
+use std::{
+    fs::{self, File},
+    io::Write,
+};
 
 use rustup::{
     dist::{
@@ -114,6 +117,15 @@ fn basic_install() {
     ));
 
     assert!(components.find("mycomponent").unwrap().is_some());
+    snapbox::assert_data_eq!(
+        fs::read_to_string(cx.prefix.manifest_file("manifest-mycomponent")).unwrap(),
+        snapbox::str![[r#"
+file:bin/foo
+file:lib/bar
+dir:doc/stuff
+
+"#]],
+    );
 }
 
 #[test]

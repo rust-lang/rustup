@@ -6,12 +6,12 @@ use std::{
     borrow::Cow,
     convert::Infallible,
     fmt,
-    io::BufWriter,
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use anyhow::bail;
+use itertools::Itertools as _;
 
 use crate::{
     dist::{
@@ -140,11 +140,15 @@ impl ComponentBuilder {
         // Write component manifest
         let path = self.components.rel_component_manifest(&self.name);
         let abs_path = self.components.prefix.abs_path(&path);
-        let mut file = BufWriter::new(self.tx.add_file(&self.name, path)?);
-        for part in self.parts {
-            // FIXME: This writes relative paths to the component manifest,
-            // but rust-installer writes absolute paths.
-            utils::write_line("component", &mut file, &abs_path, &part.encode())?;
+        self.tx.add_file(&self.name, path)?;
+        // FIXME: This writes relative paths to the component manifest,
+        // but rust-installer writes absolute paths.
+        if !self.parts.is_empty() {
+            utils::append_file(
+                "component",
+                &abs_path,
+                &self.parts.iter().map(ComponentPart::encode).join("\n"),
+            )?;
         }
 
         // Add component to components file
