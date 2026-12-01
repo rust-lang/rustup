@@ -3,7 +3,7 @@
 use std::{
     env,
     ffi::OsStr,
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     io::{self, BufReader, Write},
     ops::{BitAnd, BitAndAssign},
     path::{Path, PathBuf},
@@ -28,6 +28,43 @@ pub use crate::utils::raw::{is_file, path_exists};
 pub(crate) mod notify;
 pub mod raw;
 pub(crate) mod units;
+
+/// A file that exists only to be locked. Dropping it releases the lock.
+pub(crate) struct LockFile {
+    file: File,
+    path: PathBuf,
+}
+
+impl LockFile {
+    /// Opens the lock file at `path` without locking it, creating it if needed.
+    pub(crate) fn open(path: PathBuf) -> anyhow::Result<Self> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            // The file exists only to be locked; never touch its contents.
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("failed to open lock file '{}'", path.display()))?;
+        Ok(Self { file, path })
+    }
+
+    /// Takes the exclusive lock, waiting for any other holder to release it.
+    pub(crate) fn lock(&self) -> anyhow::Result<()> {
+        raw::lock(&self.file).with_context(|| format!("failed to lock '{}'", self.path.display()))
+    }
+
+    /// Takes the exclusive lock if nobody else holds it, and returns whether it did.
+    pub(crate) fn try_lock(&self) -> anyhow::Result<bool> {
+        match raw::try_lock(&self.file) {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(error)) => {
+                Err(error).with_context(|| format!("failed to lock '{}'", self.path.display()))
+            }
+        }
+    }
+}
 
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
