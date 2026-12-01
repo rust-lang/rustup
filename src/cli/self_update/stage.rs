@@ -1,6 +1,6 @@
 use std::{
     env::consts::EXE_SUFFIX,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io,
     ops::Deref,
     path::{Path, PathBuf},
@@ -12,7 +12,10 @@ use anyhow::Context;
 use tracing::warn;
 
 use super::install_proxies_with_opts;
-use crate::{process::Process, utils};
+use crate::{
+    process::Process,
+    utils::{self, LockFile},
+};
 
 /// The managed updater path, held together with the lock that protects it.
 pub(super) struct PreparedUpdater {
@@ -64,41 +67,27 @@ impl Deref for PreparedUpdater {
 /// Exclusive right to download the updater or replace the installed rustup.
 pub(super) struct SelfUpdateLock {
     directory: PathBuf,
-    _file: File,
+    file: LockFile,
 }
 
 impl SelfUpdateLock {
     pub(super) fn lock(process: &Process) -> anyhow::Result<Self> {
         let lock = Self::open(process)?;
-        utils::raw::lock(&lock._file).context("failed to lock self-update")?;
+        lock.file.lock()?;
         Ok(lock)
     }
 
     fn try_lock(process: &Process) -> anyhow::Result<Option<Self>> {
         let lock = Self::open(process)?;
-        match utils::raw::try_lock(&lock._file) {
-            Ok(()) => Ok(Some(lock)),
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(error)) => Err(error).context("failed to lock self-update"),
-        }
+        Ok(lock.file.try_lock()?.then_some(lock))
     }
 
     fn open(process: &Process) -> anyhow::Result<Self> {
         let directory = stage_root(process)?;
         utils::ensure_dir_exists("self-update", &directory)?;
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            // The file exists only to be locked; never touch its contents.
-            .truncate(false)
-            .open(directory.join(SELF_UPDATE_LOCK_FILE))
-            .context("failed to open self-update lock")?;
+        let file = LockFile::open(directory.join(SELF_UPDATE_LOCK_FILE))?;
 
-        Ok(Self {
-            directory,
-            _file: file,
-        })
+        Ok(Self { directory, file })
     }
 
     /// Installs the running executable as `rustup` in `bin_path` and refreshes its proxies.
@@ -171,7 +160,7 @@ fn replace_rustup_binary(replacement: &Path, rustup: &Path) -> anyhow::Result<()
     utils::rename("rustup", replacement, rustup, false)?;
     // Make the rename durable. Windows has no directory handle to sync.
     #[cfg(unix)]
-    File::open(
+    fs::File::open(
         rustup
             .parent()
             .context("installed rustup binary has no parent directory")?,
