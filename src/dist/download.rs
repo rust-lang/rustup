@@ -41,15 +41,29 @@ pub struct DownloadCfg<'a> {
 impl<'a> DownloadCfg<'a> {
     /// construct a download configuration
     pub(crate) fn new(cfg: &'a Cfg<'a>) -> Self {
-        DownloadCfg {
-            tmp_cx: Arc::new(temp::Context::new(
+        Self::with_dirs(
+            &cfg.download_dir,
+            Arc::new(temp::Context::new(
                 cfg.rustup_dir.join("tmp"),
                 cfg.dist_root_server.as_str(),
             )),
-            download_dir: &cfg.download_dir,
-            tracker: DownloadTracker::new(!cfg.quiet, cfg.process),
-            permit_copy_rename: cfg.process.permit_copy_rename(),
-            process: cfg.process,
+            !cfg.quiet,
+            cfg.process,
+        )
+    }
+
+    pub(super) fn with_dirs(
+        download_dir: &'a PathBuf,
+        tmp_cx: Arc<temp::Context>,
+        display_progress: bool,
+        process: &'a Process,
+    ) -> Self {
+        Self {
+            tmp_cx,
+            download_dir,
+            tracker: DownloadTracker::new(display_progress, process),
+            permit_copy_rename: process.permit_copy_rename(),
+            process,
         }
     }
 
