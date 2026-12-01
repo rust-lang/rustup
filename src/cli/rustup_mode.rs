@@ -1206,7 +1206,7 @@ async fn check_updates(cfg: &Cfg<'_>, opts: CheckOpts) -> anyhow::Result<ExitCod
         )
         && !opts.no_self_update;
 
-    if self_update && check_rustup_update(&DownloadCfg::new(cfg)).await? {
+    if self_update && check_rustup_update(&DownloadCfg::new(cfg)?).await? {
         update_available = true;
     }
 
@@ -1235,7 +1235,7 @@ async fn update(
         warn!("{}", common::WARN_COMPLETE_PROFILE);
     }
 
-    let dl_cfg = DownloadCfg::new(cfg);
+    let dl_cfg = DownloadCfg::new(cfg)?;
     let names = opts.toolchain;
     if !names.is_empty() {
         for name in names {

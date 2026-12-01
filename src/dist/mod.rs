@@ -874,7 +874,7 @@ impl<'cfg, 'a> DistOptions<'cfg, 'a> {
             toolchain,
             profile,
             update_hash: cfg.get_hash_file(toolchain, true)?,
-            dl_cfg: DownloadCfg::new(cfg),
+            dl_cfg: DownloadCfg::new(cfg)?,
             force,
             allow_downgrade: false,
             exists: false,

@@ -143,7 +143,7 @@ impl<'a> ChannelToolchain<'a> {
             remove_components: vec![],
         };
 
-        let download_cfg = DownloadCfg::new(self.toolchain.cfg);
+        let download_cfg = DownloadCfg::new(self.toolchain.cfg)?;
         manifestation
             .update(manifest, changes, false, &download_cfg, desc, false)
             .await?;
@@ -390,7 +390,7 @@ impl<'a> ChannelToolchain<'a> {
             remove_components: renamed_components,
         };
 
-        let download_cfg = DownloadCfg::new(self.toolchain.cfg);
+        let download_cfg = DownloadCfg::new(self.toolchain.cfg)?;
         manifestation
             .update(manifest, changes, false, &download_cfg, desc, false)
             .await?;
@@ -414,7 +414,7 @@ impl<'a> ChannelToolchain<'a> {
         } else {
             None
         };
-        DownloadCfg::new(self.toolchain.cfg)
+        DownloadCfg::new(self.toolchain.cfg)?
             .dl_v2_manifest(update_hash.as_deref(), desc, self.toolchain.cfg)
             .await
     }
