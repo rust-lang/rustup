@@ -1194,7 +1194,7 @@ pub(crate) async fn update(cfg: &Cfg<'_>) -> anyhow::Result<ExitCode> {
         Permit => {}
     }
 
-    match prepare_update(&DownloadCfg::new(cfg)).await? {
+    match prepare_update(&DownloadCfg::new(cfg)?).await? {
         Some(prepared_updater) => {
             let Some(version) = get_and_parse_new_rustup_version(&prepared_updater) else {
                 error!("failed to get rustup version");

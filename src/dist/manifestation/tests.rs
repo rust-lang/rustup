@@ -500,7 +500,7 @@ impl TestContext {
             self.tmp_cx.clone(),
             false,
             &self.tp.process,
-        );
+        )?;
 
         // Download the dist manifest and place it into the installation prefix
         let manifest_url = make_manifest_url(&self.url, &self.toolchain)?;

@@ -40,7 +40,7 @@ pub struct DownloadCfg<'a> {
 
 impl<'a> DownloadCfg<'a> {
     /// construct a download configuration
-    pub(crate) fn new(cfg: &'a Cfg<'a>) -> Self {
+    pub(crate) fn new(cfg: &'a Cfg<'a>) -> anyhow::Result<Self> {
         Self::with_dirs(
             &cfg.download_dir,
             Arc::new(temp::Context::new(
@@ -57,14 +57,14 @@ impl<'a> DownloadCfg<'a> {
         tmp_cx: Arc<temp::Context>,
         display_progress: bool,
         process: &'a Process,
-    ) -> Self {
-        Self {
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
             tmp_cx,
             download_dir,
             tracker: DownloadTracker::new(display_progress, process),
             permit_copy_rename: process.permit_copy_rename(),
             process,
-        }
+        })
     }
 
     /// Same as [`DownloadCfg::download()`], but also retries the download if it fails.
