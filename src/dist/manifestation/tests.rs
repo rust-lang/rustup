@@ -19,7 +19,7 @@ use crate::{
     config::Cfg,
     dist::{
         ChannelToolchainName, DEFAULT_DIST_SERVER, DistOptions, Profile, TargetTuple,
-        download::{DownloadCfg, DownloadTracker},
+        download::DownloadCfg,
         manifest::{Component, Manifest},
         manifestation::{Changes, Manifestation, UpdateStatus},
         prefix::InstallPrefix,
@@ -495,13 +495,12 @@ impl TestContext {
         remove: &[Component],
         force: bool,
     ) -> anyhow::Result<UpdateStatus> {
-        let dl_cfg = DownloadCfg {
-            tmp_cx: self.tmp_cx.clone(),
-            download_dir: &self.download_dir,
-            tracker: DownloadTracker::new(false, &self.tp.process),
-            permit_copy_rename: self.tp.process.permit_copy_rename(),
-            process: &self.tp.process,
-        };
+        let dl_cfg = DownloadCfg::with_dirs(
+            &self.download_dir,
+            self.tmp_cx.clone(),
+            false,
+            &self.tp.process,
+        );
 
         // Download the dist manifest and place it into the installation prefix
         let manifest_url = make_manifest_url(&self.url, &self.toolchain)?;
