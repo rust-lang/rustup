@@ -45,8 +45,9 @@ Windows Software Development Kit - Windows 10.0.22621.2428 Microsoft.WindowsSDK.
 Windows Software Development Kit - Windows 10.0.26100.4188 Microsoft.WindowsSDK.10.0.26100 10.0.26100.4188
 ```
 
-Pick the Id with the latest version and install that via `winget install`.
-For example, to install `Microsoft.WindowsSDK.10.0.26100` run:
+Pick the `Id` with the latest version and install that via `winget install`.
+For example, for the output above, we would install
+`Microsoft.WindowsSDK.10.0.26100` by running:
 
 ```
 winget install --source winget --id Microsoft.WindowsSDK.10.0.26100
@@ -89,9 +90,8 @@ If you'd like a more minimal install (and won't be doing C++ development) then y
 - MSVC Build Tools for your machines architecture, e.g. in Visual Studio 2022:
   - For x64/x86: MSVC v143 - VS 2022 C++ x64/x86 build tools (Latest)
   - For ARM64: MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools (Latest)
-- Windows 11 SDK (10.0.22621.0)
-
-Note that the specific version of the Windows SDK doesn't matter for pure Rust code but if using C++ as well you'll likely want either the latest or whichever version is required by the C++ project (or both).
+- Windows 11 SDK
+  - Note that the specific version of the Windows SDK doesn't matter for pure Rust code, but if using C++ as well you'll likely want either the latest or whichever version is required by the C++ project (or both).
 
 ![Select the latest MSVC component](images/component-msvc.png)
 ![Select the Windows 11 SDK component](images/component-sdk.png)
