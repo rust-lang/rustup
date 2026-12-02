@@ -326,7 +326,7 @@ pub(crate) async fn try_install_msvc(
     if !has_windows_sdk_libs(process) {
         cmd.args([
             "--add",
-            "Microsoft.VisualStudio.Component.Windows11SDK.26100",
+            "Microsoft.VisualStudio.Component.Windows11SDK.28000",
         ]);
     }
     info!("running the Visual Studio install");
