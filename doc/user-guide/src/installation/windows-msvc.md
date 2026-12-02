@@ -46,8 +46,9 @@ Windows Software Development Kit - Windows 10.0.22621.2428 Microsoft.WindowsSDK.
 Windows Software Development Kit - Windows 10.0.26100.4188 Microsoft.WindowsSDK.10.0.26100 10.0.26100.4188
 ```
 
-Pick the Id with the latest version and install that via `winget install`.
-For example, to install `Microsoft.WindowsSDK.10.0.26100` run:
+Pick the `Id` with the latest version and install that via `winget install`.
+For example, for the output above, we would install
+`Microsoft.WindowsSDK.10.0.26100` by running:
 
 ```
 winget install --source winget --id Microsoft.WindowsSDK.10.0.26100
