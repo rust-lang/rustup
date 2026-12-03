@@ -9,7 +9,6 @@ use std::{
 use anyhow::Context;
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
-use tracing::info;
 
 use crate::{
     cli::self_update::SelfUpdateMode,
@@ -134,10 +133,6 @@ impl Settings {
         if let Ok(dir) = Handle::from_path(path) {
             self.overrides.retain(|stored, _| !leads_to(stored, &dir));
         }
-        info!(
-            "override toolchain for {} set to {toolchain}",
-            path.display(),
-        );
         self.overrides.insert(key, toolchain);
     }
 

@@ -684,7 +684,12 @@ impl<'a> Cfg<'a> {
         self.settings_file.with_mut(|s| {
             s.add_override(path, toolchain.to_string());
             Ok(())
-        })
+        })?;
+        info!(
+            "override toolchain for {} set to {toolchain}",
+            path.display(),
+        );
+        Ok(())
     }
 
     pub(crate) fn set_default_host_tuple(&self, host_tuple: String) -> anyhow::Result<()> {
