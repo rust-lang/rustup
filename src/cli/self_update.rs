@@ -630,12 +630,6 @@ fn update_root(process: &Process) -> String {
         .unwrap_or_else(|_| String::from(DEFAULT_UPDATE_ROOT))
 }
 
-/// The platform-specific abbreviation of the user's home directory in displayed paths.
-pub(crate) const HOME_PREFIX: &str = cfg_select! {
-    windows => "%USERPROFILE%",
-    _ => "$HOME",
-};
-
 /// Displays an installation path with a platform-specific home abbreviation.
 struct HomeDisplay<'a> {
     path: &'a Path,
@@ -1439,6 +1433,12 @@ pub(crate) async fn check_rustup_update(dl_cfg: &DownloadCfg<'_>) -> anyhow::Res
 pub(crate) fn cleanup_self_updater(process: &Process, bin_path: &Path) -> anyhow::Result<()> {
     stage::cleanup(process, bin_path)
 }
+
+/// The platform-specific abbreviation of the user's home directory in displayed paths.
+pub(crate) const HOME_PREFIX: &str = cfg_select! {
+    windows => "%USERPROFILE%",
+    _ => "$HOME",
+};
 
 static DEFAULT_UPDATE_ROOT: &str = "https://static.rust-lang.org/rustup";
 #[cfg(feature = "test")]
