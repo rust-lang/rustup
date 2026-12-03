@@ -77,7 +77,15 @@ impl SettingsFile {
         Ok(result)
     }
 
+    /// Parses the contents of the settings file, taking an empty file for the default settings.
+    ///
+    /// The file is created or truncated before the settings are written to it, so a write that
+    /// fails or is interrupted leaves it empty.
     fn parse(&self, content: &str) -> anyhow::Result<Settings> {
+        if content.is_empty() {
+            return Ok(Settings::default());
+        }
+
         Settings::parse(content).with_context(|| RustupError::ParsingFile {
             name: "settings",
             path: self.path.clone(),
@@ -313,15 +321,17 @@ default_host_tuple = "stable-aarch64-apple-darwin"
         })
     }
 
-    /// TODO: An empty settings file is rejected, although a write that fails or is interrupted
-    /// leaves one behind.
+    /// An empty settings file, as a write that fails or is interrupted leaves behind, stands for
+    /// the default settings.
     #[test]
     fn read_empty_file() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("settings.toml");
         fs::write(&path, "")?;
 
-        assert!(SettingsFile::new(path).with(|_| Ok(())).is_err());
-        Ok(())
+        SettingsFile::new(path).with(|s| {
+            assert_eq!(s, &Settings::default());
+            Ok(())
+        })
     }
 }
