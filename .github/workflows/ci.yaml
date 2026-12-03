@@ -159,7 +159,8 @@ jobs:
           # Disable the download progress bar which can cause perf issues
           $ProgressPreference = "SilentlyContinue"
           Invoke-WebRequest "https://win.rustup.rs/${env:RUSTUP_ARCH}" -OutFile rustup-init.exe
-          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal
+          # rustfmt is required to format windows-bindgen output.
+          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal -c=rustfmt
           del rustup-init.exe
       - name: Ensure stable toolchain is up to date
         run: rustup update stable
@@ -381,7 +382,8 @@ jobs:
           # Disable the download progress bar which can cause perf issues
           $ProgressPreference = "SilentlyContinue"
           Invoke-WebRequest "https://win.rustup.rs/${env:RUSTUP_ARCH}" -OutFile rustup-init.exe
-          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal
+          # rustfmt is required to format windows-bindgen output.
+          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal -c=rustfmt
           del rustup-init.exe
       - name: Ensure stable toolchain is up to date
         run: rustup update stable
@@ -609,7 +611,8 @@ jobs:
           # Disable the download progress bar which can cause perf issues
           $ProgressPreference = "SilentlyContinue"
           Invoke-WebRequest "https://win.rustup.rs/${env:RUSTUP_ARCH}" -OutFile rustup-init.exe
-          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal
+          # rustfmt is required to format windows-bindgen output.
+          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal -c=rustfmt
           del rustup-init.exe
       - name: Ensure stable toolchain is up to date
         run: rustup update stable
@@ -776,7 +779,8 @@ jobs:
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:
@@ -968,7 +972,8 @@ jobs:
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:
@@ -1190,7 +1195,8 @@ jobs:
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:
@@ -1362,7 +1368,8 @@ jobs:
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:
@@ -1512,7 +1519,8 @@ jobs:
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:

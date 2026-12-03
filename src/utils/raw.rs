@@ -43,11 +43,11 @@ pub fn is_file<P: AsRef<Path>>(path: P) -> bool {
 pub fn open_dir_following_links(p: &Path) -> io::Result<File> {
     use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
 
-    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    use crate::bindings::FILE_FLAG_BACKUP_SEMANTICS;
 
     let mut options = OpenOptions::new();
     options.read(true);
-    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS as u32);
     options.open(p)
 }
 
@@ -188,16 +188,10 @@ pub fn symlink_dir(src: &Path, dest: &Path) -> io::Result<()> {
 fn symlink_junction_inner(target: &Path, junction: &Path) -> io::Result<()> {
     use std::{os::windows::ffi::OsStrExt, ptr};
 
-    use windows_sys::Win32::{
-        Foundation::GENERIC_WRITE,
-        Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-        },
-        System::{
-            IO::DeviceIoControl, Ioctl::FSCTL_SET_REPARSE_POINT,
-            SystemServices::IO_REPARSE_TAG_MOUNT_POINT,
-        },
+    use crate::bindings::{
+        CreateFileW, DeviceIoControl, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FSCTL_SET_REPARSE_POINT,
+        GENERIC_WRITE, IO_REPARSE_TAG_MOUNT_POINT, OPEN_EXISTING,
     };
 
     const MAXIMUM_REPARSE_DATA_BUFFER_SIZE: usize = 16 * 1024;
@@ -226,11 +220,11 @@ fn symlink_junction_inner(target: &Path, junction: &Path) -> io::Result<()> {
     unsafe {
         let h = CreateFileW(
             path.as_ptr(),
-            GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            GENERIC_WRITE as u32,
+            (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE) as u32,
             ptr::null_mut(),
-            OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+            OPEN_EXISTING as u32,
+            (FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS) as u32,
             ptr::null_mut(),
         );
 
@@ -255,7 +249,7 @@ fn symlink_junction_inner(target: &Path, junction: &Path) -> io::Result<()> {
         let mut ret = 0;
         let res = DeviceIoControl(
             h,
-            FSCTL_SET_REPARSE_POINT,
+            FSCTL_SET_REPARSE_POINT as u32,
             data.as_mut_ptr().cast(),
             (*db).ReparseDataLength + 8,
             ptr::null_mut(),

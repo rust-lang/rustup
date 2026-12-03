@@ -467,15 +467,8 @@ impl TargetTuple {
             /// it is only available on Windows 10 1511+, so we use `GetProcAddress`
             /// to maintain backward compatibility with older Windows versions.
             fn arch_primary() -> Option<&'static str> {
-                use windows_sys::{
-                    Win32::{
-                        Foundation::HANDLE,
-                        System::{
-                            LibraryLoader::{GetModuleHandleA, GetProcAddress},
-                            Threading::GetCurrentProcess,
-                        },
-                    },
-                    core::{BOOL, s},
+                use crate::bindings::{
+                    BOOL, GetCurrentProcess, GetModuleHandleA, GetProcAddress, HANDLE,
                 };
 
                 const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
@@ -489,11 +482,11 @@ impl TargetTuple {
                     *mut u16,
                 )
                     -> BOOL = unsafe {
-                    let module = GetModuleHandleA(s!("kernel32.dll"));
+                    let module = GetModuleHandleA(c"kernel32.dll".as_ptr().cast());
                     if module.is_null() {
                         return None;
                     }
-                    mem::transmute(GetProcAddress(module, s!("IsWow64Process2"))?)
+                    mem::transmute(GetProcAddress(module, c"IsWow64Process2".as_ptr().cast())?)
                 };
 
                 let mut _machine = 0;
@@ -516,7 +509,7 @@ impl TargetTuple {
             /// Get the host architecture using `GetNativeSystemInfo`.
             /// Does not support detecting aarch64.
             fn arch_fallback() -> Option<&'static str> {
-                use windows_sys::Win32::System::SystemInformation::GetNativeSystemInfo;
+                use crate::bindings::GetNativeSystemInfo;
 
                 const PROCESSOR_ARCHITECTURE_AMD64: u16 = 9;
                 const PROCESSOR_ARCHITECTURE_INTEL: u16 = 0;

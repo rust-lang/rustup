@@ -112,7 +112,8 @@ jobs: # skip-main skip-pr skip-stable
           if rustc +stable -vV >/dev/null 2>/dev/null; then
             rustup toolchain uninstall stable
           fi
-          rustup toolchain install --profile=minimal stable
+          # rustfmt is required to format windows-bindgen output.
+          rustup toolchain install --profile=minimal -c=rustfmt stable
       - name: Compute cache key inputs
         id: cargo-target-cache
         env:

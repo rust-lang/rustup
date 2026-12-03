@@ -23,33 +23,20 @@ use tracing::{info, warn};
 use windows_registry::Value;
 use windows_registry::{CURRENT_USER, HSTRING, Key};
 use windows_result::WIN32_ERROR;
-use windows_sys::Win32::{
-    Foundation::{
-        DuplicateHandle, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA, INVALID_HANDLE_VALUE, LPARAM,
-        WAIT_OBJECT_0, WPARAM,
-    },
-    Storage::FileSystem::{
-        FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ, SYNCHRONIZE,
-    },
-    System::{
-        Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, PROCESSENTRY32, Process32First, Process32Next,
-            TH32CS_SNAPPROCESS,
-        },
-        Threading::{
-            GetCurrentProcess, GetCurrentProcessId, INFINITE, OpenProcess, WaitForSingleObject,
-        },
-    },
-    UI::WindowsAndMessaging::{
-        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutA, WM_SETTINGCHANGE,
-    },
-};
 
 use super::{
     InstallOpts, report_error,
     stage::{self, PreparedUpdater, SelfUpdateLock},
 };
 use crate::{
+    bindings::{
+        CreateToolhelp32Snapshot, DuplicateHandle, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA,
+        FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ, GetCurrentProcess,
+        GetCurrentProcessId, HWND_BROADCAST, INFINITE, INVALID_HANDLE_VALUE, LPARAM, OpenProcess,
+        PROCESSENTRY32, Process32First, Process32Next, SMTO_ABORTIFHUNG, SYNCHRONIZE,
+        SendMessageTimeoutA, TH32CS_SNAPPROCESS, WAIT_OBJECT_0, WM_SETTINGCHANGE, WPARAM,
+        WaitForSingleObject,
+    },
     cli::{common, errors::CliError, markdown::md},
     download::DownloadOptions,
     process::{ColorableTerminal, Process},
@@ -417,7 +404,15 @@ pub(super) fn spawn_with_parent_handle(command: &mut Command) -> io::Result<Chil
     // Duplicate the pseudo-handle into a real, inheritable SYNCHRONIZE handle.
     let duplicated = unsafe {
         let current = GetCurrentProcess();
-        DuplicateHandle(current, current, current, &mut parent, SYNCHRONIZE, 1, 0)
+        DuplicateHandle(
+            current,
+            current,
+            current,
+            &mut parent,
+            SYNCHRONIZE as u32,
+            1,
+            0,
+        )
     };
     if duplicated == 0 {
         return Err(io::Error::last_os_error());
@@ -440,7 +435,7 @@ fn wait_for_parent(process: &Process) -> anyhow::Result<()> {
     // This is its only Rust owner in the helper, which calls this function once.
     let parent = unsafe { OwnedHandle::from_raw_handle(parent) };
     // SAFETY: parent keeps the inherited SYNCHRONIZE handle open throughout the wait.
-    if unsafe { WaitForSingleObject(parent.as_raw_handle(), INFINITE) } != WAIT_OBJECT_0 {
+    if unsafe { WaitForSingleObject(parent.as_raw_handle(), INFINITE) } != WAIT_OBJECT_0 as u32 {
         return Err(io::Error::last_os_error()).context("failed to wait for parent process");
     }
     Ok(())
@@ -452,7 +447,7 @@ fn wait_for_parent_legacy() -> anyhow::Result<()> {
     unsafe {
         // Take a snapshot of system processes, one of which is ours
         // and contains our parent's pid
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS as u32, 0);
         if snapshot == INVALID_HANDLE_VALUE {
             let err = io::Error::last_os_error();
             return Err(err).context(CliError::WindowsUninstallMadness);
@@ -485,7 +480,7 @@ fn wait_for_parent_legacy() -> anyhow::Result<()> {
         let parent_id = entry.th32ParentProcessID;
 
         // Get a handle to the parent process
-        let parent = OpenProcess(SYNCHRONIZE, 0, parent_id);
+        let parent = OpenProcess(SYNCHRONIZE as u32, 0, parent_id);
         if parent.is_null() {
             // This just means the parent has already exited.
             return Ok(());
@@ -496,7 +491,7 @@ fn wait_for_parent_legacy() -> anyhow::Result<()> {
         // Wait for our parent to exit
         let res = WaitForSingleObject(parent.as_raw_handle(), INFINITE);
 
-        if res != WAIT_OBJECT_0 {
+        if res != WAIT_OBJECT_0 as u32 {
             let err = io::Error::last_os_error();
             return Err(err).context(CliError::WindowsUninstallMadness);
         }
@@ -528,10 +523,10 @@ fn _apply_new_path(new_path: Option<HSTRING>, process: &Process) -> anyhow::Resu
     unsafe {
         SendMessageTimeoutA(
             HWND_BROADCAST,
-            WM_SETTINGCHANGE,
+            WM_SETTINGCHANGE as u32,
             0 as WPARAM,
             c"Environment".as_ptr() as LPARAM,
-            SMTO_ABORTIFHUNG,
+            SMTO_ABORTIFHUNG as u32,
             5000,
             ptr::null_mut(),
         );
@@ -551,14 +546,14 @@ fn get_windows_path_var(process: &Process) -> anyhow::Result<Option<HSTRING>> {
     let reg_value = environment.get_hstring("PATH");
     match reg_value {
         Ok(val) => Ok(Some(val)),
-        Err(e) if e.code() == WIN32_ERROR(ERROR_INVALID_DATA).to_hresult() => {
+        Err(e) if e.code() == WIN32_ERROR(ERROR_INVALID_DATA as u32).to_hresult() => {
             warn!(
                 "the registry key HKEY_CURRENT_USER\\Environment\\PATH is not a string. \
                    Not modifying the PATH variable"
             );
             Ok(None)
         }
-        Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => {
+        Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => {
             Ok(Some(HSTRING::new()))
         }
         Err(e) => Err(e).context(CliError::WindowsUninstallMadness),
@@ -690,7 +685,7 @@ pub(crate) fn add_uninstall_registry_entry(process: &Process) -> anyhow::Result<
 pub(crate) fn remove_uninstall_registry_entry(process: &Process) -> anyhow::Result<()> {
     match CURRENT_USER.remove_tree(process.registry_sub_key_path(RUSTUP_UNINSTALL_ENTRY)) {
         Ok(()) => Ok(()),
-        Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => Ok(()),
+        Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => Ok(()),
         Err(e) => Err(anyhow!(e)),
     }
 }
@@ -765,8 +760,8 @@ pub(crate) fn spawn_uninstall_gc(no_modify_path: bool, cargo_home: &Path) -> any
     // letting File own the handle until it is passed to Command below.
     let gc_handle = OpenOptions::new()
         .read(true)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_DELETE) as u32)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE as u32)
         .open(&gc_exe)
         .context(CliError::WindowsUninstallMadness)?;
 
@@ -826,7 +821,7 @@ impl RegistryValueId {
         let sub_key = options.open(format!(r"RustupTest-{test_id}\{}", self.sub_key))?;
         match sub_key.get_value(self.value_name) {
             Ok(val) => Ok(Some(val)),
-            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => Ok(None),
+            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -839,7 +834,9 @@ impl RegistryValueId {
             Some(new) => Ok(sub_key.set_value(self.value_name, new)?),
             None => match sub_key.remove_value(self.value_name) {
                 Ok(()) => Ok(()),
-                Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => Ok(()),
+                Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => {
+                    Ok(())
+                }
                 Err(e) => Err(e.into()),
             },
         }
@@ -868,7 +865,7 @@ mod tests {
     fn clear_path(environment: &Key) {
         match environment.remove_value("PATH") {
             Ok(()) => {}
-            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => {}
+            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => {}
             Err(e) => panic!("failed to clear PATH: {e}"),
         }
     }
@@ -1071,7 +1068,7 @@ mod tests {
         let reg_value = environment.get_value("PATH");
         match reg_value {
             Ok(_) => panic!("key not deleted"),
-            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult() => {}
+            Err(e) if e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND as u32).to_hresult() => {}
             Err(e) => panic!("error {e}"),
         }
     }
