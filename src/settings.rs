@@ -47,11 +47,7 @@ impl SettingsFile {
         if b.is_none() {
             drop(b);
             *self.cache.borrow_mut() = Some(if utils::is_file(&self.path) {
-                let content = utils::read_locked_file("settings", &self.path)?;
-                Settings::parse(&content).with_context(|| RustupError::ParsingFile {
-                    name: "settings",
-                    path: self.path.clone(),
-                })?
+                self.parse(&utils::read_locked_file("settings", &self.path)?)?
             } else {
                 Settings::default()
             });
@@ -79,6 +75,13 @@ impl SettingsFile {
         let result = { f(self.cache.borrow_mut().as_mut().unwrap())? };
         self.write_settings()?;
         Ok(result)
+    }
+
+    fn parse(&self, content: &str) -> anyhow::Result<Settings> {
+        Settings::parse(content).with_context(|| RustupError::ParsingFile {
+            name: "settings",
+            path: self.path.clone(),
+        })
     }
 }
 
