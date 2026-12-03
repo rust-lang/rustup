@@ -197,6 +197,8 @@ impl fmt::Display for MetadataVersion {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -272,5 +274,51 @@ default_host_tuple = "stable-aarch64-apple-darwin"
             settings.default_host_tuple,
             Some("stable-aarch64-apple-darwin".to_owned())
         );
+    }
+
+    /// TODO: A process that changes the settings writes back what it has read earlier, so a change
+    /// that another process has made in the meantime is lost.
+    #[test]
+    fn with_mut_after_change_by_another_process() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.toml");
+
+        // Each `SettingsFile` stands for a process that has read the settings already.
+        let ours = SettingsFile::new(path.clone());
+        let theirs = SettingsFile::new(path.clone());
+        ours.with(|_| Ok(()))?;
+        theirs.with(|_| Ok(()))?;
+
+        theirs.with_mut(|s| {
+            s.profile = Some(Profile::Minimal);
+            Ok(())
+        })?;
+        ours.with_mut(|s| {
+            s.default_toolchain = Some("stable".to_owned());
+            Ok(())
+        })?;
+
+        SettingsFile::new(path).with(|s| {
+            assert_eq!(s.profile, None);
+            assert_eq!(s.default_toolchain.as_deref(), Some("stable"));
+            Ok(())
+        })?;
+        ours.with(|s| {
+            assert_eq!(s.profile, None);
+            assert_eq!(s.default_toolchain.as_deref(), Some("stable"));
+            Ok(())
+        })
+    }
+
+    /// TODO: An empty settings file is rejected, although a write that fails or is interrupted
+    /// leaves one behind.
+    #[test]
+    fn read_empty_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, "")?;
+
+        assert!(SettingsFile::new(path).with(|_| Ok(())).is_err());
+        Ok(())
     }
 }
