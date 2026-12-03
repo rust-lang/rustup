@@ -26,7 +26,7 @@ use crate::{
         PartialToolchainNameOrPath, Toolchain, ToolchainName, ToolchainNameExt as _,
         ToolchainNameOrPath, ToolchainPath,
     },
-    utils,
+    utils::{self, LockedFile},
 };
 
 pub(crate) struct Cfg<'a> {
@@ -1061,13 +1061,15 @@ impl StateFile {
         f(&self.load()?)
     }
 
+    /// Changes the state with `f` and saves it, keeping the file locked in between.
     pub(crate) fn with_mut<T, F: FnOnce(&mut State) -> anyhow::Result<T>>(
         &self,
         f: F,
     ) -> anyhow::Result<T> {
-        let mut state = self.load()?;
+        let mut file = LockedFile::open("state", self.path.clone())?;
+        let mut state = self.parse(&file.read()?)?;
         let result = f(&mut state)?;
-        utils::write_locked_file("state", &self.path, &state.stringify()?)?;
+        file.write(&state.stringify()?)?;
         Ok(result)
     }
 
