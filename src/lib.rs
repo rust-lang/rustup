@@ -67,6 +67,9 @@ fn component_for_bin(binary: &str) -> Option<&'static str> {
 pub mod cli;
 #[cfg(all(feature = "reqwest-rustls-tls", not(target_os = "android")))]
 mod anchors;
+#[cfg(windows)]
+#[allow(non_snake_case, non_upper_case_globals, non_camel_case_types)]
+pub mod bindings;
 mod command;
 mod config;
 mod diskio;

@@ -39,16 +39,11 @@ mod imp {
     use std::{io, mem, ptr};
 
     use tracing::info;
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        System::{
-            JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-                SetInformationJobObject,
-            },
-            Threading::GetCurrentProcess,
-        },
+
+    use crate::bindings::{
+        AssignProcessToJobObject, CloseHandle, CreateJobObjectW, GetCurrentProcess, HANDLE,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
     };
 
     pub(crate) struct Setup {
@@ -86,11 +81,11 @@ mod imp {
             // our children will reside in the job once we spawn a process.
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
             info = mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE as u32;
             let r = SetInformationJobObject(
                 job.inner,
                 JobObjectExtendedLimitInformation,
-                &mut info as *mut _ as *const std::ffi::c_void,
+                &mut info as *mut _ as *mut std::ffi::c_void,
                 size_of_val(&info) as u32,
             );
             if r == 0 {
@@ -120,7 +115,7 @@ mod imp {
                 let r = SetInformationJobObject(
                     self.job.inner,
                     JobObjectExtendedLimitInformation,
-                    &mut info as *mut _ as *const std::ffi::c_void,
+                    &mut info as *mut _ as *mut std::ffi::c_void,
                     size_of_val(&info) as u32,
                 );
                 if r == 0 {

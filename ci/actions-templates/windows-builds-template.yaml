@@ -141,7 +141,8 @@ jobs: # skip-main skip-pr skip-stable
           # Disable the download progress bar which can cause perf issues
           $ProgressPreference = "SilentlyContinue"
           Invoke-WebRequest "https://win.rustup.rs/${env:RUSTUP_ARCH}" -OutFile rustup-init.exe
-          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal
+          # rustfmt is required to format windows-bindgen output.
+          .\rustup-init.exe -y --default-host=${env:RUSTUP_ARCH}-pc-windows-msvc --profile=minimal -c=rustfmt
           del rustup-init.exe
       - name: Ensure stable toolchain is up to date
         run: rustup update stable

@@ -35,13 +35,7 @@ pub(crate) fn run_command_for_dir<S: AsRef<OsStr> + Debug>(
 
     #[cfg(windows)]
     fn exec(cmd: &mut Command) -> io::Result<ExitStatus> {
-        use windows_sys::{
-            Win32::{
-                Foundation::{FALSE, TRUE},
-                System::Console::SetConsoleCtrlHandler,
-            },
-            core::BOOL,
-        };
+        use crate::bindings::{BOOL, FALSE, SetConsoleCtrlHandler, TRUE};
 
         unsafe extern "system" fn ctrlc_handler(_: u32) -> BOOL {
             // Do nothing. Let the child process handle it.

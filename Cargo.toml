@@ -106,29 +106,9 @@ snapbox = { version = "1", features = ["term-svg"], optional = true }
 walkdir = { version = "2", optional = true }
 
 [target."cfg(windows)".dependencies]
-windows-registry = "0.100"
-windows-result = "0.100"
-
-[target."cfg(windows)".dependencies.windows-sys]
-features = [
-  "Win32_Foundation",
-  "Win32_Security",
-  "Win32_Storage_FileSystem",
-  "Win32_System_Console",
-  "Win32_System_Diagnostics_ToolHelp",
-  "Win32_System_IO",
-  "Win32_System_Ioctl",
-  "Win32_System_JobObjects",
-  "Win32_System_Kernel",
-  "Win32_System_LibraryLoader",
-  "Win32_System_SystemInformation",
-  "Win32_System_SystemServices",
-  "Win32_System_Threading",
-  "Win32_System_WindowsProgramming",
-  "Win32_UI",
-  "Win32_UI_WindowsAndMessaging",
-]
-version = "0.61"
+windows-link = "0.101"
+windows-registry = "0.101"
+windows-result = "0.101"
 
 [dev-dependencies]
 enum-map = "3.0.0"
@@ -136,6 +116,7 @@ proptest = "1.1.0"
 rustls-webpki = { version = "0.103.3" }
 tokio-rustls = "0.26.4"
 webpki-root-certs = "1"
+windows-bindgen = "0.101"
 
 [build-dependencies]
 platforms = "4"
