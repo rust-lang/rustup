@@ -255,7 +255,7 @@ impl<'a> Cfg<'a> {
             return self.active_toolchain();
         }
 
-        match self.ensure_active_toolchain(true, false).await {
+        match self.ensure_active_toolchain(None, false).await {
             Ok(r) => {
                 let (tc, source) = r;
                 tc.warn_auto_install(self.process);
@@ -315,10 +315,15 @@ impl<'a> Cfg<'a> {
         }
     }
 
+    /// Ensures the installation of the active toolchain.
+    ///
+    /// # Note
+    ///
+    /// Pass `None` to `force_non_host` when the user cannot use a `--force-non-host` flag.
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) async fn ensure_active_toolchain(
         &self,
-        force_non_host: bool,
+        force_non_host: Option<bool>,
         verbose: bool,
     ) -> anyhow::Result<(EnsureInstalled<ToolchainNameOrPath>, ActiveSource)> {
         if let Some((override_config, source)) =
@@ -340,7 +345,7 @@ impl<'a> Cfg<'a> {
                     components.unwrap_or_default(),
                     targets.unwrap_or_default(),
                     profile,
-                    force_non_host,
+                    force_non_host.unwrap_or(true),
                     verbose,
                 )
                 .await?
@@ -353,9 +358,16 @@ impl<'a> Cfg<'a> {
         } else if let Some(toolchain) = self.get_default()? {
             let source = ActiveSource::Default;
             let status = if let ToolchainName::Channel(desc) = &toolchain {
-                self.ensure_installed(desc, vec![], vec![], None, force_non_host, verbose)
-                    .await?
-                    .status
+                self.ensure_installed(
+                    desc,
+                    vec![],
+                    vec![],
+                    None,
+                    force_non_host.unwrap_or(true),
+                    verbose,
+                )
+                .await?
+                .status
             } else {
                 Toolchain::with_source(self, toolchain.clone().into(), &source)?;
                 UpdateStatus::Unchanged
