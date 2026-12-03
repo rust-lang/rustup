@@ -14,7 +14,7 @@ use crate::{
     cli::self_update::SelfUpdateMode,
     dist::{Profile, Switch},
     errors::RustupError,
-    utils,
+    utils::{self, LockedFile},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -54,19 +54,37 @@ impl SettingsFile {
         f(self.cache.borrow().as_ref().unwrap())
     }
 
-    pub(crate) fn with_mut<T, F: FnOnce(&mut Settings) -> anyhow::Result<T>>(
+    /// Changes the settings with `f` and saves them.
+    ///
+    /// `f` is applied twice: to the settings in the file, and to the copy of them that this process
+    /// has read earlier.
+    ///
+    /// The file stays locked from before it is read until after it is written, and the change is
+    /// made to what it contains at that point. A change that another process has made since this
+    /// one last read the file is therefore kept.
+    ///
+    /// This process does not pick up such a change itself. Its copy only gets the change that it
+    /// makes here, so that every other setting stays as a command first read it for the whole of
+    /// its run.
+    ///
+    /// `f` must not read the settings file itself, since it would wait for that lock forever.
+    pub(crate) fn with_mut<T, F: Fn(&mut Settings) -> anyhow::Result<T>>(
         &self,
         f: F,
     ) -> anyhow::Result<T> {
-        self.read_settings()?;
+        let mut file = LockedFile::open("settings", self.path.clone())?;
+        let mut settings = self.parse(&file.read()?)?;
+        let result = f(&mut settings)?;
+        file.write(&settings.stringify()?)?;
 
-        // Settings can no longer be None so it's OK to unwrap
-        let result = { f(self.cache.borrow_mut().as_mut().unwrap())? };
-        utils::write_locked_file(
-            "settings",
-            &self.path,
-            &self.cache.borrow().as_ref().unwrap().stringify()?,
-        )?;
+        let mut cache = self.cache.borrow_mut();
+        match cache.as_mut() {
+            Some(cached) => {
+                f(cached)?;
+            }
+            // This process has not read the settings yet, so this is its first look at them.
+            None => *cache = Some(settings),
+        }
         Ok(result)
     }
 
@@ -276,8 +294,8 @@ default_host_tuple = "stable-aarch64-apple-darwin"
         );
     }
 
-    /// TODO: A process that changes the settings writes back what it has read earlier, so a change
-    /// that another process has made in the meantime is lost.
+    /// A process that changes the settings keeps a change that another process has made since it
+    /// last read them, but does not pick that change up itself.
     #[test]
     fn with_mut_after_change_by_another_process() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -299,7 +317,7 @@ default_host_tuple = "stable-aarch64-apple-darwin"
         })?;
 
         SettingsFile::new(path).with(|s| {
-            assert_eq!(s.profile, None);
+            assert_eq!(s.profile, Some(Profile::Minimal));
             assert_eq!(s.default_toolchain.as_deref(), Some("stable"));
             Ok(())
         })?;
