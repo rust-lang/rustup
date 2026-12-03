@@ -208,17 +208,6 @@ pub fn write_file(name: &'static str, path: &Path, contents: &str) -> anyhow::Re
     })
 }
 
-pub(crate) fn write_locked_file(
-    name: &'static str,
-    path: &Path,
-    contents: &str,
-) -> anyhow::Result<()> {
-    raw::write_locked_file(path, contents).with_context(|| RustupError::WritingFile {
-        name,
-        path: PathBuf::from(path),
-    })
-}
-
 pub(crate) fn append_file(name: &'static str, path: &Path, line: &str) -> anyhow::Result<()> {
     raw::append_file(path, line).with_context(|| RustupError::WritingFile {
         name,

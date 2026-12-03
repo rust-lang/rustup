@@ -26,7 +26,7 @@ use crate::{
         PartialToolchainNameOrPath, Toolchain, ToolchainName, ToolchainNameExt as _,
         ToolchainNameOrPath, ToolchainPath,
     },
-    utils,
+    utils::{self, LockedFile},
 };
 
 pub(crate) struct Cfg<'a> {
@@ -1051,16 +1051,7 @@ impl StateFile {
         if !utils::is_file(&self.path) {
             return Ok(State::default());
         }
-        let content = utils::read_locked_file("state", &self.path)?;
-        State::parse(&content).with_context(|| RustupError::ParsingFile {
-            name: "state",
-            path: self.path.clone(),
-        })
-    }
-
-    fn store(&self, state: &State) -> anyhow::Result<()> {
-        utils::write_locked_file("state", &self.path, &state.stringify()?)?;
-        Ok(())
+        self.parse(&utils::read_locked_file("state", &self.path)?)
     }
 
     pub(crate) fn with<T, F: FnOnce(&State) -> anyhow::Result<T>>(
@@ -1070,14 +1061,23 @@ impl StateFile {
         f(&self.load()?)
     }
 
+    /// Changes the state with `f` and saves it, keeping the file locked in between.
     pub(crate) fn with_mut<T, F: FnOnce(&mut State) -> anyhow::Result<T>>(
         &self,
         f: F,
     ) -> anyhow::Result<T> {
-        let mut state = self.load()?;
+        let mut file = LockedFile::open("state", self.path.clone())?;
+        let mut state = self.parse(&file.read()?)?;
         let result = f(&mut state)?;
-        self.store(&state)?;
+        file.write(&state.stringify()?)?;
         Ok(result)
+    }
+
+    fn parse(&self, content: &str) -> anyhow::Result<State> {
+        State::parse(content).with_context(|| RustupError::ParsingFile {
+            name: "state",
+            path: self.path.clone(),
+        })
     }
 }
 
