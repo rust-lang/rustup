@@ -699,7 +699,7 @@ impl<'a> Cfg<'a> {
         PartialChannelToolchainName::from_str("stable")?
             .complete(&TargetTuple::new(host_tuple.clone()))?;
         self.settings_file.with_mut(|s| {
-            s.default_host_tuple = Some(host_tuple);
+            s.default_host_tuple = Some(host_tuple.clone());
             Ok(())
         })
     }
