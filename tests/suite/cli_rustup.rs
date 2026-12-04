@@ -4221,7 +4221,7 @@ note: add the `--force-non-host` flag to install the toolchain anyway
         .expect(["rustup", "toolchain", "install", "--force-non-host"])
         .await
         .with_stderr(snapbox::str![[r#"
-error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
+info: syncing channel updates for nightly-[CROSS_ARCH_II]
 ...
 "#]])
         .is_err();
