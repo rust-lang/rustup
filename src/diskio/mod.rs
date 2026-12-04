@@ -539,7 +539,8 @@ static RAM_NOTICE_SHOWN: OnceLock<()> = OnceLock::new();
 
 /// Returns how much memory this process can use, in bytes.
 ///
-/// This is the physical memory of the machine, capped by the memory limit of this process.
+/// This is the physical memory of the machine, capped by the memory limit of this process. On
+/// Linux, only the memory that is available counts, as other processes are using the rest.
 fn memory_limit() -> io::Result<u64> {
     cfg_select! {
         any(
@@ -552,7 +553,12 @@ fn memory_limit() -> io::Result<u64> {
             target_os = "netbsd",
             target_os = "openbsd",
         ) => {
-            let memory = sys_info::mem_info().map_err(io::Error::other)?.total * 1024;
+            let info = sys_info::mem_info().map_err(io::Error::other)?;
+            let memory = cfg_select! {
+                // `MemAvailable`, which `sys_info` has no equivalent of on most other targets.
+                target_os = "linux" => info.avail,
+                _ => info.total,
+            } * 1024;
             Ok(match process_memory_limit()? {
                 Some(limit) => Ord::min(memory, limit),
                 None => memory,
