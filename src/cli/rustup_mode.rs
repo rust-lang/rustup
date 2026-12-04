@@ -1393,7 +1393,7 @@ async fn show(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
     installed_toolchains.sort();
     let active_toolchain_and_source: Option<(ToolchainName, ActiveSource)> =
         if let Ok(Some((ToolchainNameOrPath::Named(toolchain_name), source))) =
-            cfg.maybe_ensure_active_toolchain(None).await
+            cfg.maybe_ensure_active_toolchain().await
         {
             Some((toolchain_name, source))
         } else {
@@ -1506,7 +1506,7 @@ async fn show(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
 
 #[tracing::instrument(level = "trace", skip_all)]
 async fn show_active_toolchain(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
-    match cfg.maybe_ensure_active_toolchain(None).await? {
+    match cfg.maybe_ensure_active_toolchain().await? {
         Some((toolchain_name, source)) => {
             let toolchain = Toolchain::with_source(cfg, toolchain_name, &source)?;
             if verbose {
@@ -2050,7 +2050,7 @@ async fn display_version(cfg: &mut Cfg<'_>) -> anyhow::Result<()> {
         })
         .transpose()?;
 
-    match cfg.maybe_ensure_active_toolchain(None).await {
+    match cfg.maybe_ensure_active_toolchain().await {
         Ok(Some((name, _))) => match Toolchain::new(cfg, name) {
             Ok(tc) => info!(
                 "the currently active `rustc` version is `{}`",
