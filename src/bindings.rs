@@ -10,9 +10,11 @@ windows_link::link!("kernel32.dll" "system" fn GetCurrentProcessId() -> DWORD);
 windows_link::link!("kernel32.dll" "system" fn GetModuleHandleA(lpmodulename : PCSTR) -> HMODULE);
 windows_link::link!("kernel32.dll" "system" fn GetNativeSystemInfo(lpsysteminfo : LPSYSTEM_INFO));
 windows_link::link!("kernel32.dll" "system" fn GetProcAddress(hmodule : HMODULE, lpprocname : PCSTR) -> FARPROC);
+windows_link::link!("kernel32.dll" "system" fn IsProcessInJob(processhandle : HANDLE, jobhandle : HANDLE, result : PBOOL) -> BOOL);
 windows_link::link!("kernel32.dll" "system" fn OpenProcess(dwdesiredaccess : DWORD, binherithandle : BOOL, dwprocessid : DWORD) -> HANDLE);
 windows_link::link!("kernel32.dll" "system" fn Process32First(hsnapshot : HANDLE, lppe : LPPROCESSENTRY32) -> BOOL);
 windows_link::link!("kernel32.dll" "system" fn Process32Next(hsnapshot : HANDLE, lppe : LPPROCESSENTRY32) -> BOOL);
+windows_link::link!("kernel32.dll" "system" fn QueryInformationJobObject(hjob : HANDLE, jobobjectinformationclass : JOBOBJECTINFOCLASS, lpjobobjectinformation : LPVOID, cbjobobjectinformationlength : DWORD, lpreturnlength : LPDWORD) -> BOOL);
 windows_link::link!("user32.dll" "system" fn SendMessageTimeoutA(hwnd : HWND, msg : UINT, wparam : WPARAM, lparam : LPARAM, fuflags : UINT, utimeout : UINT, lpdwresult : PDWORD_PTR) -> LRESULT);
 windows_link::link!("kernel32.dll" "system" fn SetConsoleCtrlHandler(handlerroutine : PHANDLER_ROUTINE, add : BOOL) -> BOOL);
 windows_link::link!("kernel32.dll" "system" fn SetDefaultDllDirectories(directoryflags : DWORD) -> BOOL);
@@ -104,6 +106,7 @@ impl Default for JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
     }
 }
 pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: i32 = 8192;
+pub const JOB_OBJECT_LIMIT_PROCESS_MEMORY: i32 = 256;
 pub const JobObjectExtendedLimitInformation: JOBOBJECTINFOCLASS = 9;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -173,6 +176,7 @@ pub struct OVERLAPPED_0_0 {
     pub Offset: DWORD,
     pub OffsetHigh: DWORD,
 }
+pub type PBOOL = *mut i32;
 pub type PCSTR = *const u8;
 pub type PCWSTR = *const u16;
 pub type PDWORD_PTR = *mut ULONG_PTR;
