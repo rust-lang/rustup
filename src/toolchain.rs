@@ -30,6 +30,8 @@ use crate::{
     },
     env_var,
     install::{self, UpdateStatus},
+    is_proxyable_tools,
+    process::Process,
     utils,
 };
 
@@ -487,7 +489,9 @@ impl<'a> Toolchain<'a> {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
-            if recursion_count > env_var::RUST_RECURSION_COUNT_MAX - 1 {
+            if recursion_count > env_var::RUST_RECURSION_COUNT_MAX - 1
+                || path_fallback_is_self(&binary, self.cfg.process)
+            {
                 let binary_lossy: String = binary.to_string_lossy().into();
                 if matches!(
                     &self.name,
@@ -638,6 +642,35 @@ impl<'a> Toolchain<'a> {
             })
             .collect())
     }
+}
+
+/// Returns whether `binary` on `PATH` resolves to this rustup executable.
+///
+/// Like `Command::new()` on Unix, the first match on `PATH` wins. Returns
+/// `false` when that can't be determined.
+fn path_fallback_is_self(binary: &OsStr, process: &Process) -> bool {
+    // Other names linked to rustup are reported as unknown proxies elsewhere.
+    let Some(name) = Path::new(binary).file_stem().and_then(OsStr::to_str) else {
+        return false;
+    };
+    if is_proxyable_tools(name).is_err() {
+        return false;
+    }
+    let Some(path) = process.var_os("PATH") else {
+        return false;
+    };
+    let Ok(me) = env::current_exe() else {
+        return false;
+    };
+
+    for dir in env::split_paths(&path) {
+        let candidate = dir.join(binary);
+        if candidate.is_file() {
+            // The first match on `PATH` is what would be run.
+            return is_same_file(&me, &candidate).unwrap_or(false);
+        }
+    }
+    false
 }
 
 /// Returns the first line from the reader before the deadline, if any.
