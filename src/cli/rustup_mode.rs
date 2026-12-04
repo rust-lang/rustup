@@ -1763,12 +1763,10 @@ async fn toolchain_link(
 
 async fn toolchain_remove(cfg: &Cfg<'_>, opts: UninstallOpts) -> anyhow::Result<ExitCode> {
     let default_toolchain = cfg.get_default().ok().flatten();
-    let active_toolchain = cfg
-        .maybe_ensure_active_toolchain(Some(false))
-        .await
-        .ok()
-        .flatten()
-        .map(|(it, _)| it);
+    let active_toolchain = match cfg.active_toolchain() {
+        Ok(Some((t, _))) => Some(t),
+        Ok(None) | Err(_) => None,
+    };
 
     for toolchain_name in opts.toolchain {
         let toolchain_name = toolchain_name.complete(&cfg.default_host_tuple()?)?;
