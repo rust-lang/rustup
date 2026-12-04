@@ -326,9 +326,10 @@ impl<'a> Cfg<'a> {
         force_non_host: Option<bool>,
         verbose: bool,
     ) -> anyhow::Result<(EnsureInstalled<ToolchainNameOrPath>, ActiveSource)> {
-        if let Some((override_config, source)) =
-            self.find_override_config(self.toolchain_override.as_ref())?
-        {
+        if let Some((override_config, source)) = self.find_override_config_with_non_host(
+            self.toolchain_override.as_ref(),
+            force_non_host.unwrap_or(false),
+        )? {
             let default_host = self.default_host_tuple()?;
             let toolchain = override_config
                 .clone()
@@ -503,6 +504,7 @@ impl<'a> Cfg<'a> {
                 {
                     // A qualified toolchain cannot be accepted unless one of the following is true:
                     //
+                    // - `--force-non-host` has been specified.
                     // - It has already been installed.
                     // - It can execute on the host platform.
                     //
