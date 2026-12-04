@@ -489,7 +489,7 @@ pub(super) fn unpack_ram(io_chunk_size: usize, budget: Option<usize>) -> usize {
     const RAM_ALLOWANCE_FOR_RUSTUP_AND_BUFFERS: usize = 200 * 1024 * 1024;
     let minimum_ram = io_chunk_size * 2;
 
-    let default_max_unpack_ram = match effective_limits::memory_limit() {
+    let default_max_unpack_ram = match memory_limit() {
         Ok(effective)
             if effective as usize > minimum_ram + RAM_ALLOWANCE_FOR_RUSTUP_AND_BUFFERS =>
         {
@@ -536,6 +536,94 @@ pub(super) fn unpack_ram(io_chunk_size: usize, budget: Option<usize>) -> usize {
 }
 
 static RAM_NOTICE_SHOWN: OnceLock<()> = OnceLock::new();
+
+/// Returns how much memory this process can use, in bytes.
+///
+/// This is the physical memory of the machine, capped by the limit that the OS enforces on the
+/// memory of this process: the smaller of `RLIMIT_AS` and `RLIMIT_DATA` on Unix, and the
+/// per-process memory limit of the job that it is in on Windows.
+fn memory_limit() -> io::Result<u64> {
+    cfg_select! {
+        windows => {
+            use std::ptr;
+
+            use crate::bindings::{
+                GetCurrentProcess, IsProcessInJob, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+                QueryInformationJobObject,
+            };
+
+            let memory = sys_info::mem_info().map_err(io::Error::other)?.total * 1024;
+
+            let mut in_job = 0;
+            // SAFETY: A null job handle tests against any job, and `in_job` is writable.
+            if unsafe { IsProcessInJob(GetCurrentProcess(), ptr::null_mut(), &mut in_job) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if in_job == 0 {
+                return Ok(memory);
+            }
+
+            let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            // SAFETY: A null job handle queries the job of this process, and `info` is writable
+            // for the size that is passed along with it.
+            if unsafe {
+                QueryInformationJobObject(
+                    ptr::null_mut(),
+                    JobObjectExtendedLimitInformation,
+                    (&raw mut info).cast(),
+                    size_of_val(&info) as u32,
+                    ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+
+            let flags = info.BasicLimitInformation.LimitFlags;
+            Ok(match flags & JOB_OBJECT_LIMIT_PROCESS_MEMORY as u32 {
+                0 => memory,
+                _ => Ord::min(memory, info.ProcessMemoryLimit as u64),
+            })
+        }
+        // OpenBSD has no `RLIMIT_AS`.
+        target_os = "openbsd" => Ok(sys_info::mem_info().map_err(io::Error::other)?.total * 1024),
+        any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "freebsd",
+            target_os = "illumos",
+            target_os = "solaris",
+            target_os = "netbsd",
+        ) => {
+            let mut limit = sys_info::mem_info().map_err(io::Error::other)?.total * 1024;
+            for resource in [libc::RLIMIT_AS, libc::RLIMIT_DATA] {
+                let mut rlimit = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                // SAFETY: `rlimit` is valid for `getrlimit()` to write to.
+                if unsafe { libc::getrlimit(resource, &mut rlimit) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if rlimit.rlim_cur != libc::RLIM_INFINITY {
+                    #[allow(
+                        clippy::unnecessary_cast,
+                        reason = "`rlim_t` is not `u64` on every target"
+                    )]
+                    let current = rlimit.rlim_cur as u64;
+                    limit = Ord::min(limit, current);
+                }
+            }
+            Ok(limit)
+        }
+        // `sys_info` does not support other targets.
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no system information on this platform",
+        )),
+    }
+}
 
 /// The Threaded executor uses substantially more memory than its ram_budget
 /// accounts for (pool overhead, sharded_slab metadata, multiple in-flight
