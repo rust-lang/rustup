@@ -99,6 +99,40 @@ error: '[TOOL][EXE]' is not installed for the custom toolchain 'custom-1'
     }
 }
 
+/// A proxy whose tool is missing must not re-run itself through `PATH` (#4355).
+///
+/// Each proxy run logs "read metadata version" once, so the snapshot shows a
+/// single run.
+#[tokio::test]
+async fn proxies_report_missing_tools_without_recursing() {
+    let cx = setup_with_default_custom_1().await;
+    let toolchain_bin = cx.config.customdir.join("custom-1/bin");
+    let bin_dir = cx.config.cargodir.join("bin");
+
+    let tool = "rustfmt";
+    fs::remove_file(toolchain_bin.join(format!("{tool}{EXE_SUFFIX}"))).unwrap();
+    let proxy = bin_dir.join(format!("{tool}{EXE_SUFFIX}"));
+    let recursion_count = (RUST_RECURSION_COUNT_MAX - 2).to_string();
+    cx.config
+        .expect_with_env(
+            [proxy.to_str().unwrap(), "--version"],
+            [
+                // Prevent fallbacks to tools installed on the test host.
+                ("PATH", bin_dir.to_str().unwrap()),
+                ("RUST_RECURSION_COUNT", &recursion_count),
+                ("RUSTUP_LOG", "info,rustup::config=debug"),
+            ],
+        )
+        .await
+        .is_err()
+        .with_stdout("")
+        .with_stderr(snapbox::str![[r#"
+[..] DEBUG rustup::config: read metadata version: 12
+[..] ERROR rustup::cli::common: 'rustfmt[EXE]' is not installed for the custom toolchain 'custom-1'
+...
+"#]]);
+}
+
 /// Initializes `rustup` with the default toolchain set to a custom toolchain named `custom-1`.
 async fn setup_with_default_custom_1() -> CliTestContext {
     let cx = CliTestContext::new(Scenario::None).await;
