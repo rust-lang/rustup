@@ -4210,8 +4210,9 @@ async fn file_override_with_uninstalled_qualified_toolchain() {
         .expect(["rustup", "toolchain", "install"])
         .await
         .with_stderr(snapbox::str![[r#"
-error: toolchain 'nightly-[CROSS_ARCH_II]' specified in override file '[..]' is not installed
-help: run `rustup toolchain install nightly-[CROSS_ARCH_II]` to install it
+error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
+note: to build software for that platform, try `rustup target add [CROSS_ARCH_II]` instead
+note: add the `--force-non-host` flag to install the toolchain anyway
 
 "#]])
         .is_err();
@@ -4220,7 +4221,7 @@ help: run `rustup toolchain install nightly-[CROSS_ARCH_II]` to install it
         .expect(["rustup", "toolchain", "install", "--force-non-host"])
         .await
         .with_stderr(snapbox::str![[r#"
-error: toolchain 'nightly-[CROSS_ARCH_II]' specified in override file '[..]' is not installed
+error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
 ...
 "#]])
         .is_err();
@@ -4229,8 +4230,9 @@ error: toolchain 'nightly-[CROSS_ARCH_II]' specified in override file '[..]' is 
         .expect(["rustc", "--version"])
         .await
         .with_stderr(snapbox::str![[r#"
-error: toolchain 'nightly-[CROSS_ARCH_II]' specified in override file '[..]' is not installed
-help: run `rustup toolchain install nightly-[CROSS_ARCH_II]` to install it
+error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
+note: to build software for that platform, try `rustup target add [CROSS_ARCH_II]` instead
+note: add the `--force-non-host` flag to install the toolchain anyway
 
 "#]])
         .is_err();

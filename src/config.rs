@@ -382,6 +382,14 @@ impl<'a> Cfg<'a> {
         &self,
         toolchain_override: Option<&Override<PartialToolchainNameOrPath>>,
     ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
+        self.find_override_config_with_non_host(toolchain_override, false)
+    }
+
+    pub(crate) fn find_override_config_with_non_host(
+        &self,
+        toolchain_override: Option<&Override<PartialToolchainNameOrPath>>,
+        force_non_host: bool,
+    ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
         let override_config: Option<(OverrideCfg, ActiveSource)> =
             // First check +toolchain override from the command line
             if let Some(name) = toolchain_override {
@@ -399,7 +407,7 @@ impl<'a> Cfg<'a> {
             // directory in the override database, or a `rust-toolchain{.toml}` file,
             // in that order.
             else if let Some((override_cfg, active_source)) = self.settings_file.with(|s| {
-                    self.find_override_from_dir_walk(&self.current_dir, s)
+                    self.find_override_from_dir_walk(&self.current_dir, s, force_non_host)
                 })? {
                 Some((override_cfg, active_source))
             }
@@ -415,6 +423,7 @@ impl<'a> Cfg<'a> {
         &self,
         dir: &Path,
         settings: &Settings,
+        force_non_host: bool,
     ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
         let mut dir = Some(dir);
 
@@ -492,18 +501,27 @@ impl<'a> Cfg<'a> {
                 if let PartialToolchainName::Channel(name) = &toolchain_name
                     && !name.target.is_empty()
                 {
-                    // A qualified toolchain must already be installed.
+                    // A qualified toolchain cannot be accepted unless one of the following is true:
+                    //
+                    // - It has already been installed.
+                    // - It can execute on the host platform.
+                    //
+                    // This is to avoid accidentally installing a (likely incompatible) non-host
+                    // toolchain when the user doesn't intend to.
                     let resolved_name = &ToolchainName::from_str(&name.to_string())?;
                     if !self
                         .list_toolchains(true)?
                         .iter()
                         .any(|s| s == resolved_name)
                     {
-                        return Err(anyhow!(
-                            "toolchain '{name}' specified in override file '{}' is not installed\n\
-                            help: run `rustup toolchain install {name}` to install it",
-                            toolchain_file.display()
-                        ));
+                        let host = TargetTuple::from_host_or_build(self.process);
+                        let target = name.clone().complete(&host)?.target;
+                        common::check_non_host_toolchain(
+                            name.to_string(),
+                            &host,
+                            &target,
+                            force_non_host,
+                        )?;
                     }
                 }
 
