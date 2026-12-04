@@ -250,14 +250,8 @@ impl<'a> Cfg<'a> {
 
     pub(crate) async fn maybe_ensure_active_toolchain(
         &self,
-        force_ensure: Option<bool>,
     ) -> anyhow::Result<Option<(ToolchainNameOrPath, ActiveSource)>> {
-        let should_ensure = if let Some(force) = force_ensure {
-            force
-        } else {
-            self.should_auto_install()?
-        };
-        if !should_ensure {
+        if !self.should_auto_install()? {
             return self.active_toolchain();
         }
 
@@ -313,7 +307,7 @@ impl<'a> Cfg<'a> {
             }
             None => {
                 let (tc, source) = self
-                    .maybe_ensure_active_toolchain(None)
+                    .maybe_ensure_active_toolchain()
                     .await?
                     .ok_or_else(|| no_toolchain_error(self.process))?;
                 Ok((Toolchain::new(self, tc)?, source))
