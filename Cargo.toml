@@ -130,7 +130,7 @@ proptest = "1.1.0"
 rustls-webpki = { version = "0.103.3" }
 tokio-rustls = "0.26.4"
 webpki-root-certs = "1"
-windows-bindgen = "0.101"
+windows-bindgen = "0.102"
 
 [build-dependencies]
 platforms = "4"
