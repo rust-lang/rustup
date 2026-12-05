@@ -514,19 +514,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
-name = "effective-limits"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e3bdae5b10f5ba7648514253a2ab9fb2403479a7f6f0690af565df3577f679d"
-dependencies = [
- "cfg-if",
- "libc",
- "sys-info",
- "thiserror",
- "windows-link 0.100.0",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2028,7 +2015,6 @@ dependencies = [
  "clap-cargo",
  "clap_complete",
  "console",
- "effective-limits",
  "enum-map",
  "env_proxy",
  "flate2",
@@ -2066,6 +2052,7 @@ dependencies = [
  "sharded-slab",
  "snapbox",
  "strsim",
+ "sys-info",
  "tar",
  "tempfile",
  "thiserror",
@@ -3103,12 +3090,6 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
-
-[[package]]
-name = "windows-link"
-version = "0.100.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"
