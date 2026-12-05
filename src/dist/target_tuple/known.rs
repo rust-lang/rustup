@@ -154,6 +154,7 @@ pub static LIST_OSES: &[&str] = &[
     "unknown-unknown",
     "unknown-xous",
     "uwp-windows",
+    "vega-linux",
     "vex-v5",
     "wali-linux",
     "wasip1",
