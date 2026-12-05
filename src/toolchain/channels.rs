@@ -9,6 +9,7 @@ use std::{
 use anyhow::Context;
 use anyhow::anyhow;
 use platforms::Platform;
+use tracing::debug;
 
 use super::{
     Toolchain,
@@ -18,7 +19,8 @@ use crate::{
     RustupError, component_for_bin,
     config::{ActiveSource, Cfg, EnsureInstalled},
     dist::{
-        ChannelToolchainName, DistOptions, PartialChannelToolchainName,
+        ChannelToolchainName, DistOptions, PartialChannelToolchainName, TargetTuple,
+        config::Config,
         download::DownloadCfg,
         manifest::{Component, ComponentStatus, Manifest, ManifestWithHash},
         manifestation::{Changes, Manifestation},
@@ -26,6 +28,7 @@ use crate::{
     },
     errors::{ComponentSuggestion, TargetSuggestion, UnknownComponentInfo, component_suggestion},
     install::InstallMethod,
+    utils,
 };
 
 /// An official toolchain installed on the local disk
@@ -174,6 +177,22 @@ impl<'a> ChannelToolchain<'a> {
         }
 
         let manifestation = self.get_manifestation()?;
+        // The full manifest is slow to parse, so first try with only the parts we need.
+        if let Ok(Some(config)) = manifestation.read_config()
+            && let Some(path) = InstallPrefix::from(self.toolchain.path()).dist_manifest()
+            && let Ok(text) = utils::read_file("installed manifest", &path)
+        {
+            match components_exist_fast(&text, &config, &self.desc().target, components, targets) {
+                Some(true) => return Ok(true),
+                // Confirm with the full manifest before reporting a missing component.
+                Some(false) => {}
+                None => debug!(
+                    path = %path.display(),
+                    "failed to parse renames and rust target table from manifest; falling back to full manifest parsing"
+                ),
+            }
+        }
+
         let manifest = manifestation.load_manifest()?;
         let Some(manifest) = manifest else {
             // No manifest found. If this is a v1 install that's understandable
@@ -432,6 +451,30 @@ impl<'a> ChannelToolchain<'a> {
     }
 }
 
+/// Like [`ChannelToolchain::components_exist()`], but parses only part of the manifest `text`.
+///
+/// Returns `None` if those parts cannot be parsed; `Some(true)` always matches the full check.
+#[tracing::instrument(level = "trace", skip_all)]
+fn components_exist_fast(
+    text: &str,
+    config: &Config,
+    target: &TargetTuple,
+    components: &[&str],
+    targets: &[&str],
+) -> Option<bool> {
+    let (reverse_renames, all) = Manifest::parse_installed_subset(text, target)?;
+    let installed = all
+        .iter()
+        .filter(|c| c.contained_within(&config.components))
+        .collect::<Vec<_>>();
+    Some(wanted_installed(
+        &installed,
+        &reverse_renames,
+        components,
+        targets,
+    ))
+}
+
 /// Returns whether all wanted `components` and `targets` are among the `installed` components.
 fn wanted_installed(
     installed: &[&Component],
@@ -475,5 +518,112 @@ impl<'a> TryFrom<Toolchain<'a>> for ChannelToolchain<'a> {
 impl<'a> From<ChannelToolchain<'a>> for Toolchain<'a> {
     fn from(value: ChannelToolchain<'a>) -> Self {
         value.toolchain
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dist::manifest::Renamed;
+
+    static EXAMPLE: &str = include_str!("../dist/manifest/tests/channel-rust-nightly-example.toml");
+    const HOST: &str = "x86_64-unknown-linux-gnu";
+
+    #[test]
+    fn fast_check_agrees_with_full_check() {
+        // The example manifest with `rls` renamed to an installed `rls-preview`
+        let mut manifest = Manifest::parse(EXAMPLE).unwrap();
+        let docs = manifest.packages["rust-docs"].clone();
+        manifest.packages.insert("rls-preview".to_owned(), docs);
+        let to = "rls-preview".to_owned();
+        manifest.renames.insert("rls".to_owned(), Renamed { to });
+        let rust = manifest.packages.get_mut("rust").unwrap();
+        let rust_host = rust.targets.get_mut(&TargetTuple::new(HOST)).unwrap();
+        rust_host.components.push(component("rls-preview"));
+        let text = manifest.stringify().unwrap();
+
+        let config = config(&["rustc", "rust-std", "rls-preview", "removed"]);
+        let desc: ChannelToolchainName = format!("nightly-{HOST}").parse().unwrap();
+        let manifest = Manifest::parse(&text).unwrap();
+        let statuses = manifest.query_components(&desc, &config).unwrap();
+        let installed = statuses
+            .iter()
+            .filter(|s| s.installed)
+            .map(|s| &s.component)
+            .collect::<Vec<_>>();
+
+        #[rustfmt::skip]
+        let cases: &[(&[&str], &[&str], bool)] = &[
+            (&["rustc"], &[], true),
+            (&["rustc-x86_64-unknown-linux-gnu"], &[], true),
+            (&["rls", "rls-preview", "rls-x86_64-unknown-linux-gnu"], &[HOST], true),
+            (&[], &["x86_64-unknown-linux-musl"], false),
+            (&["cargo"], &[], false),
+            (&["removed"], &[], false),
+        ];
+        for &(components, targets, expected) in cases {
+            let full = wanted_installed(&installed, &manifest.reverse_renames, components, targets);
+            let fast = fast_check(&text, &config, components, targets);
+            assert_eq!((full, fast), (expected, Some(expected)), "{components:?}");
+        }
+    }
+
+    #[test]
+    fn fast_check_falls_back_on_unusual_layouts() {
+        let date = "date = \"2015-10-10\"\n";
+        let inline_renames = format!("{date}renames = {{ a = {{ to = \"b\" }} }}\n");
+        let layouts = [
+            format!("{EXAMPLE}\n[renames.a]\nto = \"b\"\n[x]\n[renames.c]\nto = \"d\"\n"),
+            EXAMPLE.replace(date, &inline_renames),
+            EXAMPLE.replace("x86_64-unknown-linux-gnu]", "i686-pc-windows-msvc]"),
+            EXAMPLE.replace("pkg = \"rustc\"", "pkg = "),
+        ];
+        let config = config(&["rustc"]);
+        assert_eq!(fast_check(EXAMPLE, &config, &["rustc"], &[]), Some(true));
+        for text in &layouts {
+            assert_eq!(fast_check(text, &config, &["rustc"], &[]), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn fast_check_ignores_headers_in_multi_line_strings() {
+        let string = format!(
+            r#"x = """
+[pkg.rust.target.{HOST}]
+available = true
+[[pkg.rust.target.{HOST}.components]]
+pkg = "cargo"
+target = "{HOST}"
+[pkg.rustc]
+"""
+[pkg.rust]"#
+        );
+        // Without `cargo` in the real table, the full check answers `false`.
+        let text = EXAMPLE
+            .replace("pkg = \"cargo\"", "pkg = \"rust-docs\"")
+            .replacen("[pkg.rust]", &string, 1);
+        let config = config(&["cargo"]);
+        assert_ne!(fast_check(&text, &config, &["cargo"], &[]), Some(true));
+    }
+
+    fn fast_check(
+        text: &str,
+        config: &Config,
+        components: &[&str],
+        targets: &[&str],
+    ) -> Option<bool> {
+        components_exist_fast(text, config, &TargetTuple::new(HOST), components, targets)
+    }
+
+    fn config(pkgs: &[&str]) -> Config {
+        let components = pkgs.iter().map(|pkg| component(pkg)).collect();
+        Config {
+            components,
+            ..Config::default()
+        }
+    }
+
+    fn component(pkg: &str) -> Component {
+        Component::new(pkg.to_owned(), Some(TargetTuple::new(HOST)), false)
     }
 }
