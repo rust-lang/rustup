@@ -32,6 +32,11 @@
     {
       "groupName": "windows-rs",
       "matchPackageNames": ["/^windows-/"]
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["taiki-e/install-action"],
+      "extends": ["schedule:monthly"]
     }
   ]
 }
