@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsStr,
     fs::{self, File, TryLockError},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Seek, Write},
     ops::{BitAnd, BitAndAssign},
     path::{Path, PathBuf},
     process::ExitStatus,
@@ -69,6 +69,66 @@ impl LockFile {
                 Err(error).with_context(|| format!("failed to lock '{}'", self.path.display()))
             }
         }
+    }
+}
+
+/// A file held under its own exclusive lock while it is read and then rewritten.
+///
+/// Unlike a [`LockFile`], the lock protects the contents of this very file. It is released when the
+/// value is dropped, so that no other process can change the file between [`Self::read()`] and
+/// [`Self::write()`].
+pub(crate) struct LockedFile {
+    file: File,
+    name: &'static str,
+    path: PathBuf,
+}
+
+impl LockedFile {
+    /// Opens the file at `path` and takes its exclusive lock, waiting for any other holder.
+    ///
+    /// A missing file is created empty.
+    pub(crate) fn open(name: &'static str, path: PathBuf) -> anyhow::Result<Self> {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            // The contents are only replaced by `write()`, once the lock is held.
+            .truncate(false)
+            .open(&path)
+            .with_context(|| RustupError::WritingFile {
+                name,
+                path: path.clone(),
+            })?;
+        raw::lock(&file).with_context(|| format!("failed to lock '{}'", path.display()))?;
+        Ok(Self { file, name, path })
+    }
+
+    /// Reads the whole file.
+    pub(crate) fn read(&mut self) -> anyhow::Result<String> {
+        let context = || RustupError::ReadingFile {
+            name: self.name,
+            path: self.path.clone(),
+        };
+        let mut contents = String::new();
+        self.file.rewind().with_context(context)?;
+        self.file
+            .read_to_string(&mut contents)
+            .with_context(context)?;
+        Ok(contents)
+    }
+
+    /// Replaces the contents of the file.
+    pub(crate) fn write(&mut self, contents: &str) -> anyhow::Result<()> {
+        let context = || RustupError::WritingFile {
+            name: self.name,
+            path: self.path.clone(),
+        };
+        self.file.set_len(0).with_context(context)?;
+        self.file.rewind().with_context(context)?;
+        self.file
+            .write_all(contents.as_bytes())
+            .with_context(context)?;
+        self.file.sync_data().with_context(context)
     }
 }
 
@@ -143,17 +203,6 @@ pub(crate) fn read_locked_file(name: &'static str, path: &Path) -> anyhow::Resul
 
 pub fn write_file(name: &'static str, path: &Path, contents: &str) -> anyhow::Result<()> {
     raw::write_file(path, contents).with_context(|| RustupError::WritingFile {
-        name,
-        path: PathBuf::from(path),
-    })
-}
-
-pub(crate) fn write_locked_file(
-    name: &'static str,
-    path: &Path,
-    contents: &str,
-) -> anyhow::Result<()> {
-    raw::write_locked_file(path, contents).with_context(|| RustupError::WritingFile {
         name,
         path: PathBuf::from(path),
     })
@@ -661,5 +710,18 @@ mod tests {
             hex_string(&Sha256::digest(b"abc")),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn locked_file_write_replaces_longer_contents() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut file = LockedFile::open("state", dir.path().join("state.toml"))?;
+        assert_eq!(file.read()?, "");
+
+        file.write("last_release_notified_secs = 123456\n")?;
+        file.write("version = \"12\"\n")?;
+
+        assert_eq!(file.read()?, "version = \"12\"\n");
+        Ok(())
     }
 }

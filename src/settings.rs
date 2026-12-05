@@ -9,13 +9,12 @@ use std::{
 use anyhow::Context;
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
-use tracing::info;
 
 use crate::{
     cli::self_update::SelfUpdateMode,
     dist::{Profile, Switch},
     errors::RustupError,
-    utils,
+    utils::{self, LockedFile},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,26 +31,12 @@ impl SettingsFile {
         }
     }
 
-    fn write_settings(&self) -> anyhow::Result<()> {
-        let settings = self.cache.borrow();
-        utils::write_locked_file(
-            "settings",
-            &self.path,
-            &settings.as_ref().unwrap().stringify()?,
-        )?;
-        Ok(())
-    }
-
     fn read_settings(&self) -> anyhow::Result<()> {
         let b = self.cache.borrow();
         if b.is_none() {
             drop(b);
             *self.cache.borrow_mut() = Some(if utils::is_file(&self.path) {
-                let content = utils::read_locked_file("settings", &self.path)?;
-                Settings::parse(&content).with_context(|| RustupError::ParsingFile {
-                    name: "settings",
-                    path: self.path.clone(),
-                })?
+                self.parse(&utils::read_locked_file("settings", &self.path)?)?
             } else {
                 Settings::default()
             });
@@ -69,16 +54,53 @@ impl SettingsFile {
         f(self.cache.borrow().as_ref().unwrap())
     }
 
-    pub(crate) fn with_mut<T, F: FnOnce(&mut Settings) -> anyhow::Result<T>>(
+    /// Changes the settings with `f` and saves them.
+    ///
+    /// `f` is applied twice: to the settings in the file, and to the copy of them that this process
+    /// has read earlier.
+    ///
+    /// The file stays locked from before it is read until after it is written, and the change is
+    /// made to what it contains at that point. A change that another process has made since this
+    /// one last read the file is therefore kept.
+    ///
+    /// This process does not pick up such a change itself. Its copy only gets the change that it
+    /// makes here, so that every other setting stays as a command first read it for the whole of
+    /// its run.
+    ///
+    /// `f` must not read the settings file itself, since it would wait for that lock forever.
+    pub(crate) fn with_mut<T, F: Fn(&mut Settings) -> anyhow::Result<T>>(
         &self,
         f: F,
     ) -> anyhow::Result<T> {
-        self.read_settings()?;
+        let mut file = LockedFile::open("settings", self.path.clone())?;
+        let mut settings = self.parse(&file.read()?)?;
+        let result = f(&mut settings)?;
+        file.write(&settings.stringify()?)?;
 
-        // Settings can no longer be None so it's OK to unwrap
-        let result = { f(self.cache.borrow_mut().as_mut().unwrap())? };
-        self.write_settings()?;
+        let mut cache = self.cache.borrow_mut();
+        match cache.as_mut() {
+            Some(cached) => {
+                f(cached)?;
+            }
+            // This process has not read the settings yet, so this is its first look at them.
+            None => *cache = Some(settings),
+        }
         Ok(result)
+    }
+
+    /// Parses the contents of the settings file, taking an empty file for the default settings.
+    ///
+    /// The file is created or truncated before the settings are written to it, so a write that
+    /// fails or is interrupted leaves it empty.
+    fn parse(&self, content: &str) -> anyhow::Result<Settings> {
+        if content.is_empty() {
+            return Ok(Settings::default());
+        }
+
+        Settings::parse(content).with_context(|| RustupError::ParsingFile {
+            name: "settings",
+            path: self.path.clone(),
+        })
     }
 }
 
@@ -123,10 +145,6 @@ impl Settings {
         if let Ok(dir) = Handle::from_path(path) {
             self.overrides.retain(|stored, _| !leads_to(stored, &dir));
         }
-        info!(
-            "override toolchain for {} set to {toolchain}",
-            path.display(),
-        );
         self.overrides.insert(key, toolchain);
     }
 
@@ -197,6 +215,8 @@ impl fmt::Display for MetadataVersion {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -272,5 +292,53 @@ default_host_tuple = "stable-aarch64-apple-darwin"
             settings.default_host_tuple,
             Some("stable-aarch64-apple-darwin".to_owned())
         );
+    }
+
+    /// A process that changes the settings keeps a change that another process has made since it
+    /// last read them, but does not pick that change up itself.
+    #[test]
+    fn with_mut_after_change_by_another_process() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.toml");
+
+        // Each `SettingsFile` stands for a process that has read the settings already.
+        let ours = SettingsFile::new(path.clone());
+        let theirs = SettingsFile::new(path.clone());
+        ours.with(|_| Ok(()))?;
+        theirs.with(|_| Ok(()))?;
+
+        theirs.with_mut(|s| {
+            s.profile = Some(Profile::Minimal);
+            Ok(())
+        })?;
+        ours.with_mut(|s| {
+            s.default_toolchain = Some("stable".to_owned());
+            Ok(())
+        })?;
+
+        SettingsFile::new(path).with(|s| {
+            assert_eq!(s.profile, Some(Profile::Minimal));
+            assert_eq!(s.default_toolchain.as_deref(), Some("stable"));
+            Ok(())
+        })?;
+        ours.with(|s| {
+            assert_eq!(s.profile, None);
+            assert_eq!(s.default_toolchain.as_deref(), Some("stable"));
+            Ok(())
+        })
+    }
+
+    /// An empty settings file, as a write that fails or is interrupted leaves behind, stands for
+    /// the default settings.
+    #[test]
+    fn read_empty_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, "")?;
+
+        SettingsFile::new(path).with(|s| {
+            assert_eq!(s, &Settings::default());
+            Ok(())
+        })
     }
 }
