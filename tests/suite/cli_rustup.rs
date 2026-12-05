@@ -4204,17 +4204,36 @@ async fn file_override_with_uninstalled_qualified_toolchain() {
     let cx = CliTestContext::new(Scenario::None).await;
     let cwd = cx.config.current_dir();
     let toolchain_file = cwd.join("rust-toolchain");
-    raw::write_file(&toolchain_file, "nightly-x86_64-unknown-linux-gnu").unwrap();
+    raw::write_file(&toolchain_file, &format!("nightly-{CROSS_ARCH2}")).unwrap();
+
+    cx.config
+        .expect(["rustup", "toolchain", "install"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
+note: to build software for that platform, try `rustup target add [CROSS_ARCH_II]` instead
+note: add the `--force-non-host` flag to install the toolchain anyway
+
+"#]])
+        .is_err();
+
+    cx.config
+        .expect(["rustup", "toolchain", "install", "--force-non-host"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: syncing channel updates for nightly-[CROSS_ARCH_II]
+...
+"#]])
+        .is_err();
 
     cx.config
         .expect(["rustc", "--version"])
         .await
-        .remove_redactions(["[HOST_TUPLE]"])
         .with_stderr(snapbox::str![[r#"
-...
-error: toolchain 'nightly-x86_64-unknown-linux-gnu' specified in override file '[..]/rust-toolchain' is not installed
-help: run `rustup toolchain install nightly-x86_64-unknown-linux-gnu` to install it
-...
+error: toolchain 'nightly-[CROSS_ARCH_II]' may not be able to run on this system
+note: to build software for that platform, try `rustup target add [CROSS_ARCH_II]` instead
+note: add the `--force-non-host` flag to install the toolchain anyway
+
 "#]])
         .is_err();
 }

@@ -1299,7 +1299,9 @@ async fn update(
         }
         exit_code &= self_update_mode.update(should_self_update, &dl_cfg).await?;
     } else if ensure_active_toolchain {
-        let (toolchain, source) = cfg.ensure_active_toolchain(force_non_host, true).await?;
+        let (toolchain, source) = cfg
+            .ensure_active_toolchain(Some(force_non_host), true)
+            .await?;
         info!("the active toolchain `{}` has been installed", *toolchain);
         info!("it's active because: {}", source.to_reason());
         exit_code &= self_update_mode.update(should_self_update, &dl_cfg).await?;
@@ -1393,7 +1395,7 @@ async fn show(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
     installed_toolchains.sort();
     let active_toolchain_and_source: Option<(ToolchainName, ActiveSource)> =
         if let Ok(Some((ToolchainNameOrPath::Named(toolchain_name), source))) =
-            cfg.maybe_ensure_active_toolchain(None).await
+            cfg.maybe_ensure_active_toolchain().await
         {
             Some((toolchain_name, source))
         } else {
@@ -1506,7 +1508,7 @@ async fn show(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
 
 #[tracing::instrument(level = "trace", skip_all)]
 async fn show_active_toolchain(cfg: &Cfg<'_>, verbose: bool) -> anyhow::Result<ExitCode> {
-    match cfg.maybe_ensure_active_toolchain(None).await? {
+    match cfg.maybe_ensure_active_toolchain().await? {
         Some((toolchain_name, source)) => {
             let toolchain = Toolchain::with_source(cfg, toolchain_name, &source)?;
             if verbose {
@@ -1763,12 +1765,10 @@ async fn toolchain_link(
 
 async fn toolchain_remove(cfg: &Cfg<'_>, opts: UninstallOpts) -> anyhow::Result<ExitCode> {
     let default_toolchain = cfg.get_default().ok().flatten();
-    let active_toolchain = cfg
-        .maybe_ensure_active_toolchain(Some(false))
-        .await
-        .ok()
-        .flatten()
-        .map(|(it, _)| it);
+    let active_toolchain = match cfg.active_toolchain() {
+        Ok(Some((t, _))) => Some(t),
+        Ok(None) | Err(_) => None,
+    };
 
     for toolchain_name in opts.toolchain {
         let toolchain_name = toolchain_name.complete(&cfg.default_host_tuple()?)?;
@@ -2052,7 +2052,7 @@ async fn display_version(cfg: &mut Cfg<'_>) -> anyhow::Result<()> {
         })
         .transpose()?;
 
-    match cfg.maybe_ensure_active_toolchain(None).await {
+    match cfg.maybe_ensure_active_toolchain().await {
         Ok(Some((name, _))) => match Toolchain::new(cfg, name) {
             Ok(tc) => info!(
                 "the currently active `rustc` version is `{}`",

@@ -250,18 +250,12 @@ impl<'a> Cfg<'a> {
 
     pub(crate) async fn maybe_ensure_active_toolchain(
         &self,
-        force_ensure: Option<bool>,
     ) -> anyhow::Result<Option<(ToolchainNameOrPath, ActiveSource)>> {
-        let should_ensure = if let Some(force) = force_ensure {
-            force
-        } else {
-            self.should_auto_install()?
-        };
-        if !should_ensure {
+        if !self.should_auto_install()? {
             return self.active_toolchain();
         }
 
-        match self.ensure_active_toolchain(true, false).await {
+        match self.ensure_active_toolchain(None, false).await {
             Ok(r) => {
                 let (tc, source) = r;
                 tc.warn_auto_install(self.process);
@@ -313,7 +307,7 @@ impl<'a> Cfg<'a> {
             }
             None => {
                 let (tc, source) = self
-                    .maybe_ensure_active_toolchain(None)
+                    .maybe_ensure_active_toolchain()
                     .await?
                     .ok_or_else(|| no_toolchain_error(self.process))?;
                 Ok((Toolchain::new(self, tc)?, source))
@@ -321,15 +315,21 @@ impl<'a> Cfg<'a> {
         }
     }
 
+    /// Ensures the installation of the active toolchain.
+    ///
+    /// # Note
+    ///
+    /// Pass `None` to `force_non_host` when the user cannot use a `--force-non-host` flag.
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) async fn ensure_active_toolchain(
         &self,
-        force_non_host: bool,
+        force_non_host: Option<bool>,
         verbose: bool,
     ) -> anyhow::Result<(EnsureInstalled<ToolchainNameOrPath>, ActiveSource)> {
-        if let Some((override_config, source)) =
-            self.find_override_config(self.toolchain_override.as_ref())?
-        {
+        if let Some((override_config, source)) = self.find_override_config_with_non_host(
+            self.toolchain_override.as_ref(),
+            force_non_host.unwrap_or(false),
+        )? {
             let default_host = self.default_host_tuple()?;
             let toolchain = override_config
                 .clone()
@@ -346,7 +346,7 @@ impl<'a> Cfg<'a> {
                     components.unwrap_or_default(),
                     targets.unwrap_or_default(),
                     profile,
-                    force_non_host,
+                    force_non_host.unwrap_or(true),
                     verbose,
                 )
                 .await?
@@ -359,9 +359,16 @@ impl<'a> Cfg<'a> {
         } else if let Some(toolchain) = self.get_default()? {
             let source = ActiveSource::Default;
             let status = if let ToolchainName::Channel(desc) = &toolchain {
-                self.ensure_installed(desc, vec![], vec![], None, force_non_host, verbose)
-                    .await?
-                    .status
+                self.ensure_installed(
+                    desc,
+                    vec![],
+                    vec![],
+                    None,
+                    force_non_host.unwrap_or(true),
+                    verbose,
+                )
+                .await?
+                .status
             } else {
                 Toolchain::with_source(self, toolchain.clone().into(), &source)?;
                 UpdateStatus::Unchanged
@@ -375,6 +382,14 @@ impl<'a> Cfg<'a> {
     pub(crate) fn find_override_config(
         &self,
         toolchain_override: Option<&Override<PartialToolchainNameOrPath>>,
+    ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
+        self.find_override_config_with_non_host(toolchain_override, false)
+    }
+
+    pub(crate) fn find_override_config_with_non_host(
+        &self,
+        toolchain_override: Option<&Override<PartialToolchainNameOrPath>>,
+        force_non_host: bool,
     ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
         let override_config: Option<(OverrideCfg, ActiveSource)> =
             // First check +toolchain override from the command line
@@ -393,7 +408,7 @@ impl<'a> Cfg<'a> {
             // directory in the override database, or a `rust-toolchain{.toml}` file,
             // in that order.
             else if let Some((override_cfg, active_source)) = self.settings_file.with(|s| {
-                    self.find_override_from_dir_walk(&self.current_dir, s)
+                    self.find_override_from_dir_walk(&self.current_dir, s, force_non_host)
                 })? {
                 Some((override_cfg, active_source))
             }
@@ -409,6 +424,7 @@ impl<'a> Cfg<'a> {
         &self,
         dir: &Path,
         settings: &Settings,
+        force_non_host: bool,
     ) -> anyhow::Result<Option<(OverrideCfg, ActiveSource)>> {
         let mut dir = Some(dir);
 
@@ -486,18 +502,28 @@ impl<'a> Cfg<'a> {
                 if let PartialToolchainName::Channel(name) = &toolchain_name
                     && !name.target.is_empty()
                 {
-                    // A qualified toolchain must already be installed.
+                    // A qualified toolchain cannot be accepted unless one of the following is true:
+                    //
+                    // - `--force-non-host` has been specified.
+                    // - It has already been installed.
+                    // - It can execute on the host platform.
+                    //
+                    // This is to avoid accidentally installing a (likely incompatible) non-host
+                    // toolchain when the user doesn't intend to.
                     let resolved_name = &ToolchainName::from_str(&name.to_string())?;
                     if !self
                         .list_toolchains(true)?
                         .iter()
                         .any(|s| s == resolved_name)
                     {
-                        return Err(anyhow!(
-                            "toolchain '{name}' specified in override file '{}' is not installed\n\
-                            help: run `rustup toolchain install {name}` to install it",
-                            toolchain_file.display()
-                        ));
+                        let host = TargetTuple::from_host_or_build(self.process);
+                        let target = name.clone().complete(&host)?.target;
+                        common::check_non_host_toolchain(
+                            name.to_string(),
+                            &host,
+                            &target,
+                            force_non_host,
+                        )?;
                     }
                 }
 
