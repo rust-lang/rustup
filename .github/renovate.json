@@ -5,7 +5,7 @@
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": false,
-    "schedule": "before 4am on Monday"
+    "extends": ["schedule:weekly"]
   },
   "prCreation": "immediate",
   "rangeStrategy": "update-lockfile",
