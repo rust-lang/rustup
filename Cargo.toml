@@ -113,8 +113,8 @@ walkdir = { version = "2", optional = true }
 
 [target."cfg(windows)".dependencies]
 scopeguard = "1"
-windows-registry = "0.100"
-windows-result = "0.100"
+windows-registry = "0.101"
+windows-result = "0.101"
 
 [target."cfg(windows)".dependencies.windows-sys]
 features = [
@@ -135,7 +135,7 @@ features = [
   "Win32_UI",
   "Win32_UI_WindowsAndMessaging",
 ]
-version = "0.61"
+version = "0.101"
 
 # HACK: Temporarily pinned due to `zlib` regression, to be removed when
 # <https://github.com/madler/zlib/issues/1168> is resolved.
