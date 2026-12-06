@@ -1059,10 +1059,14 @@ async fn default_(
 
                 cfg.set_default(Some(&toolchain.into()))?;
 
-                writeln!(cfg.process.stdout().lock())?;
+                // Only report on the toolchain if it had to be installed: an "unchanged"
+                // status would read as if the default itself had not been changed.
+                if !matches!(status, UpdateStatus::Unchanged) {
+                    writeln!(cfg.process.stdout().lock())?;
 
-                common::show_channel_update(cfg, PackageUpdate::Toolchain(desc), Ok(status))
-                    .await?;
+                    common::show_channel_update(cfg, PackageUpdate::Toolchain(desc), Ok(status))
+                        .await?;
+                }
             }
         },
     }
