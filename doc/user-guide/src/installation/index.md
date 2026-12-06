@@ -102,3 +102,17 @@ fpath+=~/.zfunc
 ```
 
 In Xonsh you can reuse Fish completion by installing [xontrib-fish-completer](https://github.com/xonsh/xontrib-fish-completer).
+
+### Cargo
+
+Rustup can also generate completion scripts for `cargo`. These scripts source
+the Cargo completion script distributed with your default toolchain. Cargo
+completions are currently supported for Bash and Zsh.
+
+```console
+# Bash
+$ rustup completions bash cargo >> ~/.local/share/bash-completion/completions/cargo
+
+# Zsh
+$ rustup completions zsh cargo > ~/.zfunc/_cargo
+```
