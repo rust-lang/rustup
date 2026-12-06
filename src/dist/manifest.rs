@@ -16,6 +16,8 @@ use std::{
     collections::{BTreeMap, btree_map::Entry},
     fmt,
     hash::{Hash, Hasher},
+    iter,
+    ops::Range,
     str::FromStr,
 };
 
@@ -335,6 +337,54 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// Parses only the reverse renames and the `rust` package's components for `target`.
+    ///
+    /// Returns `None` if these parts cannot be extracted reliably from `text`.
+    pub(crate) fn parse_installed_subset(
+        text: &str,
+        target: &TargetTuple,
+    ) -> Option<(BTreeMap<String, String>, Vec<Component>)> {
+        let reverse_renames = Self::parse_renames(text)?
+            .into_iter()
+            .map(|(from, to)| (to.to, from))
+            .collect();
+
+        #[derive(Deserialize)]
+        struct Subset {
+            pkg: BTreeMap<String, SubsetPackage>,
+        }
+        #[derive(Deserialize)]
+        struct SubsetPackage {
+            target: BTreeMap<TargetTuple, TargetedPackage>,
+        }
+        let table = table_slice(text, &format!("pkg.rust.target.{target}"))?;
+        let mut pkg = toml::from_str::<Subset>(&text[table]).ok()?.pkg;
+        let tpkg = pkg.remove("rust")?.target.remove(target)?;
+        Some((reverse_renames, tpkg.components))
+    }
+
+    /// Parses only the `[renames.*]` tables, giving the same result as `Manifest::parse()`.
+    ///
+    /// Returns `None` unless the renames form one contiguous block of `[renames.*]` tables.
+    fn parse_renames(text: &str) -> Option<BTreeMap<String, Renamed>> {
+        let Some(table) = table_slice(text, "renames") else {
+            return (!text.contains("renames")).then(BTreeMap::new);
+        };
+        // Any mention of `renames` outside the block could be a rename we would miss,
+        // e.g. a split block or an inline `renames = { .. }` table.
+        if text[..table.start].contains("renames") || text[table.end..].contains("renames") {
+            return None;
+        }
+
+        #[derive(Deserialize)]
+        struct Renames {
+            renames: BTreeMap<String, Renamed>,
+        }
+        toml::from_str::<Renames>(&text[table])
+            .ok()
+            .map(|r| r.renames)
+    }
+
     pub(crate) fn parse_date(header: &str) -> anyhow::Result<String> {
         Ok(toml::from_str::<Self>(header)?.date)
     }
@@ -512,6 +562,32 @@ impl Manifest {
     }
 }
 
+/// Returns the range from the first header of `table` to the next header not in `table`.
+///
+/// A header is a line whose first character other than space or tab is `[`.
+fn table_slice(text: &str, table: &str) -> Option<Range<usize>> {
+    // Multi-line strings could contain lines that look like table headers.
+    if text.contains("\"\"\"") || text.contains("'''") {
+        return None;
+    }
+
+    let line_starts = iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1));
+    let mut headers = line_starts.filter_map(|start| {
+        let line = text[start..].trim_start_matches([' ', '\t']);
+        let name = line.strip_prefix('[')?.trim_start_matches('[');
+        let in_table = name
+            .strip_prefix(table)
+            .is_some_and(|rest| rest.starts_with(['.', ']']));
+        Some((start, in_table))
+    });
+    let start = headers.find(|&(_, in_table)| in_table)?.0;
+    // `headers` continues after `start`, so this finds the first header after the table.
+    let end = headers
+        .find(|&(_, in_table)| !in_table)
+        .map_or(text.len(), |(end, _)| end);
+    Some(start..end)
+}
+
 impl Package {
     pub fn get_target(&self, target: Option<&TargetTuple>) -> anyhow::Result<&TargetedPackage> {
         match &self.targets {
@@ -675,7 +751,10 @@ impl fmt::Display for ManifestVersion {
 mod tests {
     use crate::{
         RustupError,
-        dist::{TargetTuple, manifest::Manifest},
+        dist::{
+            TargetTuple,
+            manifest::{Manifest, Renamed, table_slice},
+        },
     };
 
     // Example manifest from https://public.etherpad-mozilla.org/p/Rust-infra-work-week
@@ -731,6 +810,44 @@ mod tests {
         assert_eq!(manifest.renames["cargo-old"].to, "cargo");
         assert_eq!(1, manifest.reverse_renames.len());
         assert_eq!(manifest.reverse_renames["cargo"], "cargo-old");
+    }
+
+    #[test]
+    fn parse_renames_matches_full_parse() {
+        let mut two_renames = Manifest::parse(EXAMPLE2).unwrap();
+        let to = "rust-docs".to_owned();
+        two_renames.renames.insert("rls".to_owned(), Renamed { to });
+        let two_renames = two_renames.stringify().unwrap();
+
+        for text in [EXAMPLE, EXAMPLE_REORDERED, EXAMPLE2, &two_renames] {
+            let stringified = Manifest::parse(text).unwrap().stringify().unwrap();
+            for text in [text, &stringified] {
+                let renames = Manifest::parse(text).unwrap().renames;
+                assert_eq!(Manifest::parse_renames(text), Some(renames), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn table_slice_includes_only_the_table_and_its_sub_tables() {
+        let text = "\
+[pkg.rust.target.x86_64-unknown-linux-gnux32]
+[pkg.rust.target.x86_64-unknown-linux-gnu]
+[[pkg.rust.target.x86_64-unknown-linux-gnu.components]]
+[renames.a]
+";
+        let slice = |table| table_slice(text, table).map(|range| &text[range]);
+
+        #[rustfmt::skip]
+        let cases = [
+            ("pkg.rust.target.x86_64-unknown-linux-gnu", Some("[pkg.rust.target.x86_64-unknown-linux-gnu]\n[[pkg.rust.target.x86_64-unknown-linux-gnu.components]]\n")),
+            ("pkg.rust.target.x86_64-unknown-linux-gnux32", Some("[pkg.rust.target.x86_64-unknown-linux-gnux32]\n")),
+            ("renames", Some("[renames.a]\n")),
+            ("pkg.rust.target.x86_64-unknown-linux", None),
+        ];
+        for (table, expected) in cases {
+            assert_eq!(slice(table), expected, "{table}");
+        }
     }
 
     #[test]
