@@ -31,16 +31,6 @@ impl SettingsFile {
         }
     }
 
-    fn write_settings(&self) -> anyhow::Result<()> {
-        let settings = self.cache.borrow();
-        utils::write_locked_file(
-            "settings",
-            &self.path,
-            &settings.as_ref().unwrap().stringify()?,
-        )?;
-        Ok(())
-    }
-
     fn read_settings(&self) -> anyhow::Result<()> {
         let b = self.cache.borrow();
         if b.is_none() {
@@ -72,7 +62,11 @@ impl SettingsFile {
 
         // Settings can no longer be None so it's OK to unwrap
         let result = { f(self.cache.borrow_mut().as_mut().unwrap())? };
-        self.write_settings()?;
+        utils::write_locked_file(
+            "settings",
+            &self.path,
+            &self.cache.borrow().as_ref().unwrap().stringify()?,
+        )?;
         Ok(result)
     }
 
