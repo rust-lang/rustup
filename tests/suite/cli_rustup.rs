@@ -560,6 +560,7 @@ async fn default_override() {
         .with_stderr(snapbox::str![[r#"
 info: using existing install for stable-[HOST_TUPLE]
 info: default toolchain set to stable
+info: stable remains unchanged on `1.1.0 (hash-stable-1.1.0)`
 info: note that the toolchain 'nightly-[HOST_TUPLE]' is currently in use (directory override for '[..]')
 
 "#]])
