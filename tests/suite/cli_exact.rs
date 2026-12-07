@@ -377,6 +377,7 @@ async fn override_again() {
         .with_stdout(snapbox::str![[""]])
         .with_stderr(snapbox::str![[r#"
 info: override toolchain for [CWD] set to nightly
+info: nightly remains unchanged on `1.3.0 (hash-nightly-2)`
 
 "#]]);
 }
