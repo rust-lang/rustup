@@ -542,6 +542,9 @@ static RAM_NOTICE_SHOWN: OnceLock<()> = OnceLock::new();
 /// This is the physical memory of the machine, capped by the limit that the OS enforces on the
 /// memory of this process: the smaller of `RLIMIT_AS` and `RLIMIT_DATA` on Unix, and the
 /// per-process memory limit of the job that it is in on Windows.
+///
+/// On Linux, macOS and FreeBSD, it starts from the memory that `sys_info` reports as available
+/// instead, as other processes are using the rest.
 fn memory_limit() -> io::Result<u64> {
     cfg_select! {
         windows => {
@@ -596,7 +599,12 @@ fn memory_limit() -> io::Result<u64> {
             target_os = "solaris",
             target_os = "netbsd",
         ) => {
-            let mut limit = sys_info::mem_info().map_err(io::Error::other)?.total * 1024;
+            let info = sys_info::mem_info().map_err(io::Error::other)?;
+            let mut limit = cfg_select! {
+                any(target_os = "linux", target_os = "macos", target_os = "freebsd") => info.avail,
+                // `sys_info` reports no available memory on the other targets.
+                _ => info.total,
+            } * 1024;
             for resource in [libc::RLIMIT_AS, libc::RLIMIT_DATA] {
                 let mut rlimit = libc::rlimit {
                     rlim_cur: 0,
