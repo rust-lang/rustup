@@ -33,7 +33,7 @@ RUSTUP_QUIET=no
 # NOTICE: If you change anything here, please make the same changes in setup_mode.rs
 usage() {
     cat <<EOF
-rustup-init 1.29.3 (fad751d8f 2026-11-02)
+rustup-init 1.29.4 (840d123f7 2026-12-06)
 
 The installer for rustup
 
