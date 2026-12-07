@@ -310,6 +310,26 @@ nightly-[HOST_TUPLE] - update available: 1.2.0 (hash-nightly-1) -> 1.3.0 (hash-n
 }
 
 #[tokio::test]
+async fn default_already_installed() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "toolchain", "install", "nightly"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "default", "nightly"])
+        .await
+        .is_ok()
+        .with_stdout(snapbox::str![[""]])
+        .with_stderr(snapbox::str![[r#"
+info: using existing install for nightly-[HOST_TUPLE]
+info: default toolchain set to nightly
+info: nightly remains unchanged on `1.3.0 (hash-nightly-2)`
+
+"#]]);
+}
+
+#[tokio::test]
 async fn default() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
