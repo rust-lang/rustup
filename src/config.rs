@@ -1051,11 +1051,7 @@ impl StateFile {
         if !utils::is_file(&self.path) {
             return Ok(State::default());
         }
-        let content = utils::read_locked_file("state", &self.path)?;
-        State::parse(&content).with_context(|| RustupError::ParsingFile {
-            name: "state",
-            path: self.path.clone(),
-        })
+        self.parse(&utils::read_locked_file("state", &self.path)?)
     }
 
     fn store(&self, state: &State) -> anyhow::Result<()> {
@@ -1078,6 +1074,13 @@ impl StateFile {
         let result = f(&mut state)?;
         self.store(&state)?;
         Ok(result)
+    }
+
+    fn parse(&self, content: &str) -> anyhow::Result<State> {
+        State::parse(content).with_context(|| RustupError::ParsingFile {
+            name: "state",
+            path: self.path.clone(),
+        })
     }
 }
 
