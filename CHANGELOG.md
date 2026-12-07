@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.29.4] - 2026-12-14
+
+This is a small release which notably updates rustls and OpenSSL to make rustup
+use post-quantum cryptography key exchange algorithms whenever possible.
+
+See also [_Rust, Post-Quantum Cryptography, and You_].
+
+[1.29.4]: https://github.com/rust-lang/rustup/releases/tag/1.29.4
+[_Rust, Post-Quantum Cryptography, and You_]: https://rustfoundation.org/media/rust-post-quantum-cryptography-and-you/#toolchain
+
 ## [1.29.3] - 2026-11-03
 
 This new patch release has fixed some minor regressions over the previous one:
