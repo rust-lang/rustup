@@ -1054,11 +1054,6 @@ impl StateFile {
         self.parse(&utils::read_locked_file("state", &self.path)?)
     }
 
-    fn store(&self, state: &State) -> anyhow::Result<()> {
-        utils::write_locked_file("state", &self.path, &state.stringify()?)?;
-        Ok(())
-    }
-
     pub(crate) fn with<T, F: FnOnce(&State) -> anyhow::Result<T>>(
         &self,
         f: F,
@@ -1072,7 +1067,7 @@ impl StateFile {
     ) -> anyhow::Result<T> {
         let mut state = self.load()?;
         let result = f(&mut state)?;
-        self.store(&state)?;
+        utils::write_locked_file("state", &self.path, &state.stringify()?)?;
         Ok(result)
     }
 
