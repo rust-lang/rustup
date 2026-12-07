@@ -1,6 +1,9 @@
 #[cfg(windows)]
 use std::fs;
-use std::{convert::Infallible, env::consts::EXE_SUFFIX, ffi::OsStr, ops::Deref, process::Command};
+use std::{
+    collections::BTreeMap, convert::Infallible, env::consts::EXE_SUFFIX, ffi::OsStr, ops::Deref,
+    process::Command,
+};
 
 #[cfg(windows)]
 use anyhow::Context;
@@ -180,10 +183,13 @@ impl<'a> ChannelToolchain<'a> {
         };
 
         let config = manifestation.read_config()?.unwrap_or_default();
-        let installed_components = manifest.query_components(self.desc(), &config)?;
+        let statuses = manifest.query_components(self.desc(), &config)?;
+        let installed = statuses
+            .iter()
+            .filter_map(|s| s.installed.then_some(&s.component));
         Ok(wanted_installed(
-            &manifest,
-            &installed_components,
+            installed,
+            &manifest.reverse_renames,
             components,
             targets,
         ))
@@ -424,35 +430,35 @@ impl<'a> ChannelToolchain<'a> {
     }
 }
 
-/// Returns whether all wanted `components` and `targets` are installed.
-fn wanted_installed(
-    manifest: &Manifest,
-    installed_components: &[ComponentStatus],
+/// Returns whether all wanted `components` and `targets` are among the `installed` components.
+fn wanted_installed<'a>(
+    installed: impl Iterator<Item = &'a Component> + Clone,
+    reverse_renames: &BTreeMap<String, String>,
     components: &[&str],
     targets: &[&str],
 ) -> bool {
-    // check if all the components we want are installed
     let wanted_components = components.iter().all(|&name| {
-        installed_components.iter().any(|status| {
-            let c = &status.component;
-            status.installed
-                && (name == status.name
-                    || name == c.name()
-                    || name == c.short_name()
-                    || name == manifest.short_name(c))
+        installed.clone().any(|c| {
+            let target = c.target.as_deref();
+            // The name before renaming, as in `Manifest::short_name()`
+            reverse_renames
+                .get(&c.pkg)
+                .is_some_and(|short_name| is_named(name, short_name, target))
+                || is_named(name, &c.pkg, target)
         })
     });
-    // And that all the targets we want are installed
-    let wanted_targets = targets.iter().all(|name| {
-        installed_components
-            .iter()
-            .filter(|c| c.component.is_std())
-            .any(|status| {
-                let ctarg = status.component.target();
-                (ctarg == *name) && status.installed
-            })
-    });
+    let wanted_targets = targets
+        .iter()
+        .all(|name| installed.clone().any(|c| c.is_std() && c.target() == *name));
     wanted_components && wanted_targets
+}
+
+/// Returns whether `name` is `pkg` or `<pkg>-<target>`.
+fn is_named(name: &str, pkg: &str, target: Option<&str>) -> bool {
+    let suffix = name
+        .strip_prefix(pkg)
+        .and_then(|rest| rest.strip_prefix('-'));
+    name == pkg || suffix.is_some_and(|suffix| Some(suffix) == target)
 }
 
 impl<'a> TryFrom<Toolchain<'a>> for ChannelToolchain<'a> {
