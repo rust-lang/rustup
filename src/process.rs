@@ -36,7 +36,7 @@ use crate::{
 
 mod file_source;
 mod terminal_source;
-pub use terminal_source::ColorableTerminal;
+pub use terminal_source::{ColorableTerminal, ColorableTerminalLocked};
 
 /// Allows concrete types for the process abstraction.
 #[derive(Clone, Debug)]

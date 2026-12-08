@@ -4,9 +4,9 @@ use std::io::Write;
 use anstyle::{AnsiColor, Reset, Style};
 use pulldown_cmark::{Event, Tag, TagEnd};
 
-use crate::process::ColorableTerminal;
+use crate::process::{ColorableTerminal, ColorableTerminalLocked};
 
-pub(crate) fn md(t: &mut ColorableTerminal, content: &str) {
+pub(crate) fn md(t: &mut impl MakeWriter, content: &str) {
     let mut f = LineFormatter::new(t, 0, 79);
     let parser = pulldown_cmark::Parser::new(content);
     for event in parser {
@@ -14,16 +14,32 @@ pub(crate) fn md(t: &mut ColorableTerminal, content: &str) {
     }
 }
 
+impl MakeWriter for ColorableTerminal {
+    type Writer<'w> = ColorableTerminalLocked;
+
+    fn make_writer(&mut self) -> Self::Writer<'_> {
+        self.lock()
+    }
+}
+
+pub trait MakeWriter {
+    type Writer<'w>: Write
+    where
+        Self: 'w;
+
+    fn make_writer(&mut self) -> Self::Writer<'_>;
+}
+
 // Handles the formatting of text
-struct LineFormatter<'a> {
+struct LineFormatter<'a, W> {
     is_code_block: bool,
-    wrapper: LineWrapper<'a>,
+    wrapper: LineWrapper<'a, W>,
     attrs: Vec<Attr>,
     style: Style,
 }
 
-impl<'a> LineFormatter<'a> {
-    fn new(w: &'a mut ColorableTerminal, indent: u32, margin: u32) -> Self {
+impl<'a, W: MakeWriter> LineFormatter<'a, W> {
+    fn new(w: &'a mut W, indent: u32, margin: u32) -> Self {
         LineFormatter {
             is_code_block: false,
             wrapper: LineWrapper::new(w, indent, margin),
@@ -142,7 +158,7 @@ impl<'a> LineFormatter<'a> {
     fn push_attr(&mut self, attr: Attr) {
         self.attrs.push(attr);
         attr.apply_to(&mut self.style);
-        let _ = write!(self.wrapper.w.lock(), "{Reset}{}", self.style);
+        let _ = write!(self.wrapper.w.make_writer(), "{Reset}{}", self.style);
     }
 
     fn pop_attr(&mut self) {
@@ -151,20 +167,20 @@ impl<'a> LineFormatter<'a> {
         for attr in &self.attrs {
             attr.apply_to(&mut self.style);
         }
-        let _ = write!(self.wrapper.w.lock(), "{Reset}{}", self.style);
+        let _ = write!(self.wrapper.w.make_writer(), "{Reset}{}", self.style);
     }
 }
 
 // Handles the wrapping of text written to the console
-struct LineWrapper<'a> {
+struct LineWrapper<'a, W> {
     indent: u32,
     margin: u32,
     pos: u32,
-    w: &'a mut ColorableTerminal,
+    w: &'a mut W,
 }
 
-impl<'a> LineWrapper<'a> {
-    fn new(w: &'a mut ColorableTerminal, indent: u32, margin: u32) -> Self {
+impl<'a, W: MakeWriter> LineWrapper<'a, W> {
+    fn new(w: &'a mut W, indent: u32, margin: u32) -> Self {
         LineWrapper {
             indent,
             margin,
@@ -221,7 +237,7 @@ impl<'a> LineWrapper<'a> {
             }
         }
 
-        let _ = write!(self.w.lock(), "{word}");
+        let _ = write!(self.w.make_writer(), "{word}");
         self.pos += word_len;
     }
 
@@ -230,14 +246,14 @@ impl<'a> LineWrapper<'a> {
         if self.pos == 0 {
             // Write a space for each level of indent
             for _ in 0..self.indent {
-                let _ = write!(self.w.lock(), " ");
+                let _ = write!(self.w.make_writer(), " ");
             }
             self.pos = self.indent;
         }
     }
 
     fn write_line(&mut self) {
-        let _ = writeln!(self.w.lock());
+        let _ = writeln!(self.w.make_writer());
         // Reset column position to start of line
         self.pos = 0;
     }
