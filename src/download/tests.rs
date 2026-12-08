@@ -31,7 +31,10 @@ mod reqwest {
     use url::Url;
 
     use super::{scrub_env, serve_file, serve_truncated, tmp_dir, write_file};
-    use crate::download::{DownloadOptions, Tls};
+    use crate::{
+        download::{DownloadOptions, Tls},
+        errors::RustupError,
+    };
 
     const OPTIONS: DownloadOptions = DownloadOptions {
         tls: DOWNLOAD_BACKEND,
@@ -169,6 +172,28 @@ mod reqwest {
 
         assert!(target_path.exists(), "partial file should not be deleted");
         assert_eq!(std::fs::read_to_string(&target_path).unwrap(), "123");
+    }
+
+    #[tokio::test]
+    async fn download_larger_than_space_left_fails_early() {
+        let _guard = scrub_env().await;
+        let tmpdir = tmp_dir();
+        let target_path = tmpdir.path().join("downloaded");
+
+        let len = u64::MAX / 2;
+        let addr = serve_truncated(Vec::new(), len);
+        let from_url = format!("http://{addr}").parse().unwrap();
+        let err = OPTIONS
+            .start(&from_url, &target_path)
+            .download()
+            .await
+            .expect_err("download should fail if it does not fit on the disk");
+
+        match err.downcast_ref() {
+            Some(RustupError::NotEnoughDiskSpace { needed, .. }) => assert!(*needed >= len),
+            _ => panic!("unexpected error: {err:#}"),
+        }
+        assert!(!target_path.exists(), "empty file should have been deleted");
     }
 
     #[tokio::test]
@@ -314,7 +339,7 @@ fn serve_contents(
 }
 
 /// Serve a single response that announces `len` bytes, then closes the connection after `contents`
-pub fn serve_truncated(contents: Vec<u8>, len: usize) -> SocketAddr {
+pub fn serve_truncated(contents: Vec<u8>, len: u64) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("can not bind");
     let addr = listener.local_addr().unwrap();
 

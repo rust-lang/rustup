@@ -8,6 +8,7 @@ use std::{
     path::PathBuf,
 };
 
+use indicatif::HumanBytes;
 use platforms::Platform;
 use strsim::damerau_levenshtein;
 use thiserror::Error as ThisError;
@@ -247,6 +248,17 @@ pub enum RustupError {
     IncompletePartialFile,
     #[error("component download failed for {0}")]
     ComponentDownloadFailed(String),
+    #[error(
+        "not enough disk space in '{}' for the download: {} needed, {} available",
+        .path.display(),
+        HumanBytes(*needed),
+        HumanBytes(*available)
+    )]
+    NotEnoughDiskSpace {
+        path: PathBuf,
+        needed: u64,
+        available: u64,
+    },
     #[error("could not create {name} directory: '{}'", .path.display())]
     CreatingDirectory { name: &'static str, path: PathBuf },
     #[error("invalid toolchain name: '{0}'")]
