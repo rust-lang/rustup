@@ -1,10 +1,13 @@
+#[cfg(windows)]
+use std::ptr;
 #[cfg(not(windows))]
-use std::env;
+use std::{env, ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
 use std::{
     fs,
     fs::File,
     io,
     io::{Read, Write},
+    num::NonZero,
     path::Path,
     str,
 };
@@ -16,6 +19,8 @@ use retry::{
     retry,
 };
 
+#[cfg(windows)]
+use crate::bindings::{GetDiskFreeSpaceExW, ULARGE_INTEGER};
 #[cfg(not(windows))]
 use crate::process::Process;
 
@@ -58,6 +63,72 @@ pub fn open_dir_following_links(p: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     options.open(p)
+}
+
+/// The space on a filesystem, in bytes.
+pub(crate) struct DiskSpace {
+    /// What the filesystem reports as available.
+    pub(crate) available: NonZero<u64>,
+    /// What the filesystem can hold in total.
+    pub(crate) capacity: u64,
+}
+
+impl DiskSpace {
+    /// Returns the space on the filesystem holding `path`.
+    ///
+    /// This is `None` if the filesystem reports that it has none available. That is also what
+    /// a filesystem that cannot tell how much space it has left reports.
+    pub(crate) fn new(path: &Path) -> io::Result<Option<Self>> {
+        cfg_select! {
+            windows => {
+                let path = windows::to_u16s(path)?;
+                let mut available = ULARGE_INTEGER::default();
+                let mut capacity = ULARGE_INTEGER::default();
+                // SAFETY: `path` is NUL-terminated, `available` and `capacity` are valid to
+                // write to, and the last output is optional.
+                let result = unsafe {
+                    GetDiskFreeSpaceExW(
+                        path.as_ptr(),
+                        &mut available,
+                        &mut capacity,
+                        ptr::null_mut(),
+                    )
+                };
+                if result == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+
+                // SAFETY: every bit pattern is a valid `u64`.
+                let (available, capacity) = unsafe { (available.QuadPart, capacity.QuadPart) };
+                Ok(NonZero::new(available).map(|available| Self {
+                    available,
+                    capacity,
+                }))
+            }
+            _ => {
+                let path = CString::new(path.as_os_str().as_bytes())?;
+                let mut stat = MaybeUninit::<libc::statvfs>::uninit();
+                // SAFETY: `path` is NUL-terminated and `stat` is a valid `statvfs` to write to.
+                if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+
+                // SAFETY: `statvfs()` has succeeded, so it has filled in `stat`.
+                let stat = unsafe { stat.assume_init() };
+                #[allow(
+                    clippy::unnecessary_cast,
+                    reason = "these fields are not `u64` on every target"
+                )]
+                let bytes = |blocks| (blocks as u64).saturating_mul(stat.f_frsize as u64);
+                // Unlike `f_bfree`, `f_bavail` leaves out the blocks that are reserved for root.
+                let (available, capacity) = (bytes(stat.f_bavail), bytes(stat.f_blocks));
+                Ok(NonZero::new(available).map(|available| Self {
+                    available,
+                    capacity,
+                }))
+            }
+        }
+    }
 }
 
 pub fn path_exists<P: AsRef<Path>>(path: P) -> bool {
@@ -485,5 +556,18 @@ mod flock {
     fn is_would_block(error: &io::Error) -> bool {
         matches!(error.raw_os_error(), Some(libc::EACCES | libc::EAGAIN))
             || error.kind() == io::ErrorKind::WouldBlock
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_space_of_temp_dir() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let space = DiskSpace::new(dir.path())?.expect("temp dir should have space left");
+        assert!(space.available.get() <= space.capacity);
+        Ok(())
     }
 }

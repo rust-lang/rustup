@@ -27,7 +27,9 @@ use url::Url;
 
 #[cfg(all(feature = "reqwest-rustls-tls", not(target_os = "android")))]
 use crate::anchors::RUSTUP_TRUST_ANCHORS;
-use crate::{dist::download::DownloadStatus, errors::RustupError, process::Process};
+use crate::{
+    dist::download::DownloadStatus, errors::RustupError, process::Process, utils::raw::DiskSpace,
+};
 
 #[cfg(test)]
 mod tests;
@@ -151,7 +153,12 @@ impl<'a> Download<'a> {
             err
         };
 
-        if e.downcast_ref::<io::Error>().is_some() {
+        if e.downcast_ref::<io::Error>().is_some()
+            || matches!(
+                e.downcast_ref(),
+                Some(RustupError::NotEnoughDiskSpace { .. })
+            )
+        {
             return Err(e);
         }
 
@@ -305,6 +312,26 @@ impl<'a> Download<'a> {
         }
 
         if let Some(len) = res.content_length() {
+            let dir = self.path.parent().unwrap_or(self.path);
+            match DiskSpace::new(dir) {
+                // If the filesystem is really full, writing the download fails right away.
+                Ok(None) => debug!("the filesystem reports no space left for the download"),
+                Ok(Some(space)) => {
+                    // Like `pacman`, keep 5% of the filesystem free, or 20 MiB if that is less.
+                    let cushion = Ord::min(space.capacity / 20, 20 * 1024 * 1024);
+                    let needed = len.saturating_add(cushion);
+                    if needed > space.available.get() {
+                        return Err(RustupError::NotEnoughDiskSpace {
+                            path: dir.to_owned(),
+                            needed,
+                            available: space.available.get(),
+                        }
+                        .into());
+                    }
+                }
+                Err(error) => debug!(%error, "could not get the space left for the download"),
+            }
+
             let len = len + resume_from;
             if let Some(status) = self.status {
                 status.received_length(len, resume_from);
