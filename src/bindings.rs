@@ -7,6 +7,7 @@ windows_link::link!("kernel32.dll" "system" fn DeviceIoControl(hdevice : HANDLE,
 windows_link::link!("kernel32.dll" "system" fn DuplicateHandle(hsourceprocesshandle : HANDLE, hsourcehandle : HANDLE, htargetprocesshandle : HANDLE, lptargethandle : LPHANDLE, dwdesiredaccess : DWORD, binherithandle : BOOL, dwoptions : DWORD) -> BOOL);
 windows_link::link!("kernel32.dll" "system" fn GetCurrentProcess() -> HANDLE);
 windows_link::link!("kernel32.dll" "system" fn GetCurrentProcessId() -> DWORD);
+windows_link::link!("kernel32.dll" "system" fn GetDiskFreeSpaceExW(lpdirectoryname : PCWSTR, lpfreebytesavailabletocaller : PULARGE_INTEGER, lptotalnumberofbytes : PULARGE_INTEGER, lptotalnumberoffreebytes : PULARGE_INTEGER) -> BOOL);
 windows_link::link!("kernel32.dll" "system" fn GetModuleHandleA(lpmodulename : PCSTR) -> HMODULE);
 windows_link::link!("kernel32.dll" "system" fn GetNativeSystemInfo(lpsysteminfo : LPSYSTEM_INFO));
 windows_link::link!("kernel32.dll" "system" fn GetProcAddress(hmodule : HMODULE, lpprocname : PCSTR) -> FARPROC);
@@ -200,6 +201,7 @@ impl Default for PROCESSENTRY32 {
         unsafe { core::mem::zeroed() }
     }
 }
+pub type PULARGE_INTEGER = *mut ULARGE_INTEGER;
 pub type PVOID = *mut core::ffi::c_void;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -255,6 +257,30 @@ pub struct SYSTEM_INFO_0_0 {
 pub const TH32CS_SNAPPROCESS: i32 = 2;
 pub const TRUE: i32 = 1;
 pub type UINT = u32;
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union ULARGE_INTEGER {
+    pub Anonymous: ULARGE_INTEGER_0,
+    pub u: ULARGE_INTEGER_1,
+    pub QuadPart: ULONGLONG,
+}
+impl Default for ULARGE_INTEGER {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ULARGE_INTEGER_0 {
+    pub LowPart: DWORD,
+    pub HighPart: DWORD,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ULARGE_INTEGER_1 {
+    pub LowPart: DWORD,
+    pub HighPart: DWORD,
+}
 pub type ULONGLONG = u64;
 pub type ULONG_PTR = usize;
 pub const WAIT_OBJECT_0: NTSTATUS = 0x0_u32 as _;
