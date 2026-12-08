@@ -527,17 +527,21 @@ fn validate_name(candidate: &str) -> Result<&str, InvalidName> {
     if let Some(without_dash) = candidate.strip_prefix('-') {
         return Err(InvalidName::DashPrefix(without_dash.to_owned()));
     }
-    // `.` and `..` pass the profile but would escape or alias the toolchains
-    // directory, so they need rejecting on their own.
-    if !matches!(candidate, "." | "..")
-        && candidate
-            .chars()
-            .all(|c| c.identifier_allowed() && !EXCLUDED.contains(&c))
-    {
-        Ok(candidate)
-    } else {
-        Err(InvalidName::ToolchainName(candidate.to_owned()))
+
+    // This may be shared toolchain.
+    for part in candidate.splitn(2, is_separator) {
+        // `.` and `..` pass the profile but would escape or alias the toolchains
+        // directory, so they need rejecting on their own.
+        if matches!(part, "." | "..")
+            || part
+                .chars()
+                .any(|c| !c.identifier_allowed() || EXCLUDED.contains(&c))
+        {
+            return Err(InvalidName::ToolchainName(candidate.to_owned()));
+        }
     }
+
+    Ok(candidate)
 }
 
 /// Normalizes candidate toolchain name using generic rules.
