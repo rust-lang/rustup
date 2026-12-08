@@ -462,3 +462,60 @@ fn unpack_without_first_dir<R: Read>(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{diskio::get_executor, process::IoThreadCount, test::test_dir};
+
+    #[test]
+    fn unpack_small_and_streamed_files_immediate() -> anyhow::Result<()> {
+        unpack_small_and_streamed_files(1)
+    }
+
+    #[test]
+    fn unpack_small_and_streamed_files_threaded() -> anyhow::Result<()> {
+        unpack_small_and_streamed_files(2)
+    }
+
+    /// Unpacks one file that fits in a chunk and one that does not, and checks their contents.
+    ///
+    /// Only a file larger than `IO_CHUNK_SIZE` is streamed.
+    fn unpack_small_and_streamed_files(io_threads: usize) -> anyhow::Result<()> {
+        let small = b"small file contents";
+        // The bytes count up from 0 and start over at 251. `IO_CHUNK_SIZE` is not a multiple of
+        // that, so the second chunk does not start with the same byte as the first, and a chunk
+        // written in the place of another is noticed. Zeros would not do either, since streamed
+        // files once came out as NUL bytes (#2754).
+        let large = (0..IO_CHUNK_SIZE + 1)
+            .map(|i| (i % 251) as u8)
+            .collect::<Vec<_>>();
+
+        let mut builder = tar::Builder::new(Vec::new());
+        for (path, contents) in [("pkg/small", &small[..]), ("pkg/large", &large[..])] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(contents.len() as u64);
+            header.set_mode(0o644);
+            builder.append_data(&mut header, path, contents)?;
+        }
+        let archive = builder.into_inner()?;
+
+        let work_dir = test_dir()?;
+        unpack_without_first_dir(
+            &mut tar::Archive::new(&archive[..]),
+            work_dir.path(),
+            // A `Default` thread count is cut down to 1 with a budget this small.
+            get_executor(2 * IO_CHUNK_SIZE, IoThreadCount::UserSpecified(io_threads)),
+        )?;
+
+        assert_eq!(fs::read(work_dir.path().join("small"))?, small);
+        // Not `assert_eq!`, which would print every byte of both if they differ.
+        assert!(
+            fs::read(work_dir.path().join("large"))? == large,
+            "streamed file contents differ"
+        );
+        Ok(())
+    }
+}
