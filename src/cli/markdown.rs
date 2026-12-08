@@ -6,9 +6,9 @@ use pulldown_cmark::{Event, Tag, TagEnd};
 
 use crate::process::ColorableTerminal;
 
-pub(crate) fn md<S: AsRef<str>>(t: &mut ColorableTerminal, content: S) {
+pub(crate) fn md(t: &mut ColorableTerminal, content: &str) {
     let mut f = LineFormatter::new(t, 0, 79);
-    let parser = pulldown_cmark::Parser::new(content.as_ref());
+    let parser = pulldown_cmark::Parser::new(content);
     for event in parser {
         f.process_event(event);
     }
