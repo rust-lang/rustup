@@ -23,6 +23,14 @@ impl MakeWriter for ColorableTerminal {
     }
 }
 
+impl MakeWriter for Vec<u8> {
+    type Writer<'w> = &'w mut Self;
+
+    fn make_writer(&mut self) -> Self::Writer<'_> {
+        self
+    }
+}
+
 pub trait MakeWriter {
     type Writer<'w>: Write
     where
