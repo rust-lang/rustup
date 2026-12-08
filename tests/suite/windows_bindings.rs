@@ -28,6 +28,7 @@ fn generate_bindings() {
             "GENERIC_WRITE",
             "GetCurrentProcess",
             "GetCurrentProcessId",
+            "GetDiskFreeSpaceExW",
             "GetModuleHandleA",
             "GetNativeSystemInfo",
             "GetProcAddress",
