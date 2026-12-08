@@ -1889,23 +1889,17 @@ async fn override_add(
         .clone()
         .resolve(cfg)?
         .complete(&cfg.default_host_tuple()?)?;
-    match Toolchain::new(cfg, toolchain_name.clone().into()) {
-        Ok(_) => {}
-        Err(e @ RustupError::ToolchainNotInstalled { .. }) => match &toolchain_name {
-            ToolchainName::Custom(_) => Err(e)?,
-            ToolchainName::Channel(desc) => {
-                let options = DistOptions::new(&[], &[], desc, cfg.get_profile()?, false, cfg)?;
-                let status = ChannelToolchain::install(options).await?.status;
-                writeln!(cfg.process.stdout().lock())?;
-                common::show_channel_update(
-                    cfg,
-                    PackageUpdate::Toolchain(desc.clone()),
-                    Ok(status),
-                )
+    let installed = Toolchain::new(cfg, toolchain_name.clone().into());
+    match (installed, &toolchain_name) {
+        (Ok(_), _) => (),
+        (Err(RustupError::ToolchainNotInstalled { .. }), ToolchainName::Channel(desc)) => {
+            let options = DistOptions::new(&[], &[], desc, cfg.get_profile()?, false, cfg)?;
+            let status = ChannelToolchain::install(options).await?.status;
+            writeln!(cfg.process.stdout().lock())?;
+            common::show_channel_update(cfg, PackageUpdate::Toolchain(desc.clone()), Ok(status))
                 .await?;
-            }
-        },
-        Err(e) => Err(e)?,
+        }
+        (Err(e), _) => return Err(e.into()),
     }
 
     // Relative to the directory rustup runs in, which `path::absolute` alone
