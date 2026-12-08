@@ -7,6 +7,7 @@
     - [MSVC prerequisites](installation/windows-msvc.md)
   - [Other installation methods](installation/other.md)
   - [Already installed Rust?](installation/already-installed-rust.md)
+  - [Shell completions](installation/shell-completions.md)
 - [Concepts](concepts/index.md)
   - [Channels](concepts/channels.md)
   - [Toolchains](concepts/toolchains.md)

@@ -65,54 +65,8 @@ meets your criteria.
 [nightly channel]: ../concepts/channels.md
 [components]: ../concepts/components.md
 
-## Enable tab completion for Bash, Fish, Zsh, or PowerShell
+## Enable tab completions {#enable-tab-completion-for-bash-fish-zsh-or-powershell}
 
-`rustup` now supports generating completion scripts for Bash, Fish, Zsh, and
-PowerShell. See `rustup help completions` for full details, but the gist is as
-simple as using one of the following:
+See [_Shell completions_] for more information.
 
-```console
-# Bash
-$ rustup completions bash > ~/.local/share/bash-completion/completions/rustup
-
-# Bash (macOS/Homebrew)
-$ rustup completions bash > $(brew --prefix)/etc/bash_completion.d/rustup.bash-completion
-
-# Fish
-$ mkdir -p ~/.config/fish/completions
-$ rustup completions fish > ~/.config/fish/completions/rustup.fish
-
-# Zsh
-$ rustup completions zsh > ~/.zfunc/_rustup
-
-# PowerShell v5.0+
-$ rustup completions powershell >> $PROFILE.CurrentUserCurrentHost
-# or
-$ rustup completions powershell | Out-String | Invoke-Expression
-```
-
-> [!NOTE]
-> You may need to restart your shell in order for the changes to take effect.
-
-For `zsh`, you must then add the following line in your `~/.zshrc` before
-`compinit`:
-
-```zsh
-fpath+=~/.zfunc
-```
-
-In Xonsh you can reuse Fish completion by installing [xontrib-fish-completer](https://github.com/xonsh/xontrib-fish-completer).
-
-### Cargo
-
-Rustup can also generate completion scripts for `cargo`. These scripts source
-the Cargo completion script distributed with your default toolchain. Cargo
-completions are currently supported for Bash and Zsh.
-
-```console
-# Bash
-$ rustup completions bash cargo >> ~/.local/share/bash-completion/completions/cargo
-
-# Zsh
-$ rustup completions zsh cargo > ~/.zfunc/_cargo
-```
+[_Shell completions_]: shell-completions.md
