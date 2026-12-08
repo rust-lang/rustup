@@ -164,10 +164,10 @@ impl InstallOpts<'_> {
         if !no_prompt {
             let msg = pre_install_msg(self.no_modify_path, process)?;
 
-            md(&mut term, msg);
+            md(&mut term, &msg);
             let mut customized_install = false;
             loop {
-                md(&mut term, self.display(process));
+                md(&mut term, &self.display(process));
                 match common::confirm_advanced(customized_install, process)? {
                     Confirm::No => {
                         info!("aborting installation");
@@ -211,11 +211,11 @@ impl InstallOpts<'_> {
                 cargo_bin_dir = HomeDisplay::new(&cargo_home.join("bin"), home_dir.as_deref()),
             )
         };
-        md(&mut term, msg);
+        md(&mut term, &msg);
         #[cfg(not(windows))]
         md(
             &mut term,
-            format!(
+            &format!(
                 post_install_msg_unix!(),
                 env_dir = HomeDisplay::new(&cargo_home, home_dir.as_deref()),
                 source_env_lines =
@@ -1002,7 +1002,7 @@ pub(crate) fn uninstall(
             let cargo_bin_dir = HomeDisplay::new(&bin_home, process.home_dir().as_deref());
             format!(pre_uninstall_msg!(), cargo_bin_dir = cargo_bin_dir)
         };
-        md(&mut process.stdout(), msg);
+        md(&mut process.stdout(), &msg);
         if !common::confirm("\nContinue? (y/N)", false, process)? {
             info!("aborting uninstallation");
             return Ok(ExitCode::SUCCESS);
