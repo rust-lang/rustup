@@ -24,6 +24,7 @@ pub(crate) enum InstallMethod<'cfg, 'a> {
         src: &'a Path,
         toolchain: &'a CustomToolchainName,
         cfg: &'cfg Cfg<'cfg>,
+        dir: bool,
     },
     Dist(DistOptions<'cfg, 'a>),
 }
@@ -40,9 +41,21 @@ impl InstallMethod<'_, '_> {
         };
 
         let (toolchain, prev_ver) = match &self {
-            Self::Link { toolchain, .. } => {
-                let toolchain = ToolchainNameOrPath::from((*toolchain).clone());
-                debug!("linking toolchain `{toolchain}`");
+            Self::Link { toolchain, dir, .. } => {
+                let toolchain = match dir {
+                    true => {
+                        debug!("linking shared toolchain directory `{toolchain}`");
+                        ToolchainNameOrPath::from(CustomToolchainName {
+                            shared_toolchain_dir: Some(toolchain.to_string()),
+                            name: "".to_string(),
+                        })
+                    }
+                    false => {
+                        debug!("linking toolchain `{toolchain}`");
+                        ToolchainNameOrPath::from((*toolchain).clone())
+                    }
+                };
+
                 (toolchain, None)
             }
             Self::Dist(DistOptions {
