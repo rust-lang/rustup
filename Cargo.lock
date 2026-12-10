@@ -3069,9 +3069,9 @@ dependencies = [
 
 [[package]]
 name = "windows-bindgen"
-version = "0.102.0"
+version = "0.103.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62020d65abf39a9c87e8e25274c7f3f178f53e7fa3ea8944e7966e7b54ecfe33"
+checksum = "67598544cfa118f2786703620bbdcc7d294a69cb498d74118560d0a59a1b2c84"
 dependencies = [
  "proc-macro2",
  "quote",
