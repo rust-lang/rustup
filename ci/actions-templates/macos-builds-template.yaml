@@ -99,7 +99,6 @@ jobs: # skip-x86_64 skip-aarch64
       - name: Ensure that awscli is installed
         if: github.event_name == 'push' && matrix.mode == 'release' && (github.ref == 'refs/heads/stable' || github.ref == 'refs/heads/main')
         run: |
-          brew install --overwrite awscli
           which aws
           aws --version
       - name: Prepare the dist
