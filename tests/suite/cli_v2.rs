@@ -2942,16 +2942,31 @@ async fn update_legacy_toolchain() {
         toolchain.display(),
     );
 
-    // The update should fail because the toolchain is in an old format that can't be updated.
+    // An update should result in a usable new-style toolchain reference.
     cx.config.set_current_dist_date("2015-01-02");
     cx.config
         .expect(["rustup", "update", "stable"])
         .await
-        .is_err()
         .with_stderr(snapbox::str![[r#"
 ...
-error: could not rename 'toolchain reference' file from '[..]' to '[..]/toolchains/stable-[HOST_TUPLE]':[..]
+info: retiring outdated legacy toolchain '[..]/toolchains/stable-[HOST_TUPLE]', it will be temporarily unavailable
 
 "#]])
-        .is_err();
+        .is_ok();
+    assert!(
+        fs::symlink_metadata(&toolchain)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let heap_object = fs::canonicalize(&toolchain).unwrap();
+    assert!(heap_object.starts_with(cx.config.rustupdir.join("heap")));
+    cx.config
+        .expect(["rustc", "--version"])
+        .await
+        .with_stdout(snapbox::str![[r#"
+1.1.0 (hash-stable-1.1.0)
+
+"#]])
+        .is_ok();
 }

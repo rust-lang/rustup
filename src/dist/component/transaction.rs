@@ -13,6 +13,7 @@ use std::{
     borrow::Cow,
     ffi::{OsStr, OsString},
     fs::{self, File},
+    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -27,6 +28,7 @@ use crate::{
         prefix::{InstallPrefix, InstallPrefixWithOrigin},
         temp,
     },
+    errors::RustupError,
     utils::{self, raw},
 };
 
@@ -148,12 +150,47 @@ impl Transaction {
             prefix,
             self.permit_copy_rename,
         )?;
-        utils::rename(
-            "toolchain reference",
-            &self.tmp_ref,
-            &self.ref_,
-            self.permit_copy_rename,
-        )?;
+
+        let publish_ref = || {
+            let (src, dest) = (&self.tmp_ref, &self.ref_);
+            fs::rename(src, dest).map_err(|source| RustupError::RenamingFile {
+                name: "toolchain reference",
+                src: PathBuf::from(src),
+                dest: PathBuf::from(dest),
+                source,
+            })
+        };
+        let result = publish_ref();
+
+        // If `self.ref_` is not a reference but an old-style object that needs to be migrated, we
+        // move the old-style object close to `self.tmp_obj` so it gets cleaned up later. Note that
+        // since the object's path goes missing for a short amount of time, process safety is being
+        // intentionally violated here, but it should be a good tradeoff: old-style objects being
+        // real directories aren't process-safe, while everything after this point is.
+        match result {
+            Ok(()) => (),
+            Err(RustupError::RenamingFile { source, .. })
+                if [
+                    io::ErrorKind::IsADirectory,
+                    #[cfg(windows)]
+                    io::ErrorKind::PermissionDenied,
+                ]
+                .contains(&source.kind()) =>
+            {
+                info!(
+                    "retiring outdated legacy toolchain '{}', it will be temporarily unavailable",
+                    self.ref_.display(),
+                );
+                utils::rename(
+                    "legacy toolchain object",
+                    &self.ref_,
+                    &self.tmp_obj.with_extension("old"),
+                    self.permit_copy_rename,
+                )?;
+                publish_ref()?;
+            }
+            Err(e) => return Err(e.into()),
+        }
 
         self.lock.take();
         Ok(self.orig.take())
