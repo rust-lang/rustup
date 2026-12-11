@@ -5,6 +5,7 @@ use std::{fs, io::Write, path::PathBuf};
 
 use rustup::{
     dist::{TargetTuple, manifest::Manifest},
+    for_host,
     test::{
         CROSS_ARCH1, CROSS_ARCH2, CliTestContext, Config, Scenario, create_hash, this_host_tuple,
     },
@@ -2912,4 +2913,45 @@ info: component rust-src is up to date
 
 "#]])
         .is_ok();
+}
+
+#[tokio::test]
+async fn update_legacy_toolchain() {
+    let cx = CliTestContext::new(Scenario::ArchivesV2).await;
+    cx.config.set_current_dist_date("2015-01-01");
+
+    // Install a toolchain and turn the heap object into an old-style toolchain directory.
+    cx.config
+        .expect(["rustup", "default", "stable"])
+        .await
+        .is_ok();
+    let toolchain = cx.config.rustupdir.join(for_host!("toolchains/stable-{}"));
+    let heap_obj = fs::canonicalize(&toolchain).unwrap();
+    rustup::utils::raw::remove_dir(&toolchain).unwrap();
+    fs::rename(&heap_obj, &toolchain).unwrap();
+
+    let file_type = fs::symlink_metadata(&toolchain).unwrap().file_type();
+    assert!(
+        !file_type.is_symlink(),
+        "{} shouldn't be a symlink",
+        toolchain.display(),
+    );
+    assert!(
+        file_type.is_dir(),
+        "{} should be a directory, got {file_type:?}",
+        toolchain.display(),
+    );
+
+    // The update should fail because the toolchain is in an old format that can't be updated.
+    cx.config.set_current_dist_date("2015-01-02");
+    cx.config
+        .expect(["rustup", "update", "stable"])
+        .await
+        .is_err()
+        .with_stderr(snapbox::str![[r#"
+...
+error: could not rename 'toolchain reference' file from '[..]' to '[..]/toolchains/stable-[HOST_TUPLE]':[..]
+
+"#]])
+        .is_err();
 }
