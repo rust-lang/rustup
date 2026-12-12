@@ -111,7 +111,7 @@ impl<'a> Toolchain<'a> {
     }
 
     pub(crate) fn new(cfg: &'a Cfg<'a>, name: ToolchainNameOrPath) -> Result<Self, RustupError> {
-        let path = name.path(cfg);
+        let path = cfg.ref_path(&name);
         if !name.exists(cfg)? {
             return Err(match name {
                 ToolchainNameOrPath::Named(name) => {
@@ -568,24 +568,38 @@ impl<'a> Toolchain<'a> {
     /// Remove the toolchain from disk
     ///
     ///
-    pub fn ensure_removed(cfg: &Cfg<'_>, name: ToolchainNameOrPath) -> anyhow::Result<()> {
-        let path = name.path(cfg);
+    pub fn ensure_removed(
+        cfg: &Cfg<'_>,
+        name: ToolchainNameOrPath,
+    ) -> anyhow::Result<Option<OsString>> {
+        // TODO: We should really properly name this `Option<OsString>` thing.
+        let path = cfg.ref_path(&name);
         let name = match name {
             ToolchainNameOrPath::Named(t) => t,
             ToolchainNameOrPath::Path(_) => bail!("Cannot remove a path based toolchain"),
         };
+        let mut obj = None;
         let fs_modified = match name.exists(cfg)? {
             true => {
                 info!("uninstalling toolchain {name}");
                 let installed_paths = match &name {
                     ToolchainName::Custom(_) => vec![InstalledPath::Dir { path: &path }],
-                    ToolchainName::Channel(desc) => vec![
-                        InstalledPath::File {
-                            name: "update hash",
-                            path: cfg.get_hash_file(desc, false)?,
-                        },
-                        InstalledPath::Dir { path: &path },
-                    ],
+                    ToolchainName::Channel(desc) => {
+                        obj = Some(
+                            path.canonicalize()
+                                .context("failed to retrieve object path from reference")?
+                                .file_name()
+                                .context("toolchain path has no file name")?
+                                .to_owned(),
+                        );
+                        vec![
+                            InstalledPath::File {
+                                name: "update hash",
+                                path: cfg.get_hash_file(desc, false)?,
+                            },
+                            InstalledPath::Dir { path: &path },
+                        ]
+                    }
                 };
                 for path in installed_paths {
                     match path {
@@ -619,7 +633,7 @@ impl<'a> Toolchain<'a> {
         if !path.is_symlink() && !path.exists() && fs_modified {
             info!("toolchain {name} uninstalled");
         }
-        Ok(())
+        Ok(obj)
     }
 
     /// Get the list of installed components for any toolchain
