@@ -116,7 +116,7 @@ zstd = { version = "0.14", default-features = false }
 
 # test only (depends on `test` feature)
 snapbox = { version = "1", features = ["term-svg"], optional = true }
-walkdir = { version = "2", optional = true }
+walkdir = { version = "3", optional = true }
 
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "freebsd", target_os = "illumos", target_os = "solaris", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 sys-info = "0.9"
