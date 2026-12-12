@@ -16,6 +16,7 @@ use std::{
     collections::{BTreeMap, btree_map::Entry},
     fmt,
     hash::{Hash, Hasher},
+    ops::Range,
     str::FromStr,
 };
 
@@ -335,6 +336,56 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// Parses only the reverse renames and the `rust` package's components for `target`.
+    ///
+    /// Returns `None` if these parts cannot be extracted reliably from `text`.
+    pub(crate) fn parse_components_subset(
+        text: &str,
+        target: &TargetTuple,
+    ) -> Option<(BTreeMap<String, String>, Vec<Component>)> {
+        // Multi-line strings could contain lines that look like table headers.
+        if text.contains(r#"""""#) || text.contains("'''") {
+            return None;
+        }
+
+        let rust_table = format!("pkg.rust.target.{target}");
+        let (mut renames, mut rust) = (None, None);
+        for section in SectionIter::new(text) {
+            if section.is_in("renames") {
+                // A missed rename can only turn a match into a miss, which makes the caller fall back.
+                renames = section.extend(&renames).or(renames);
+            } else if section.is_in(&rust_table) {
+                // Keep the first run; a missing component makes the caller fall back anyway.
+                rust = section.extend(&rust).or(rust);
+            }
+        }
+
+        #[derive(Deserialize)]
+        struct Renames {
+            renames: BTreeMap<String, Renamed>,
+        }
+        let renames = match renames {
+            Some(range) => toml::from_str::<Renames>(&text[range]).ok()?.renames,
+            None => BTreeMap::new(),
+        };
+        let reverse_renames = renames
+            .into_iter()
+            .map(|(from, to)| (to.to, from))
+            .collect();
+
+        #[derive(Deserialize)]
+        struct Subset {
+            pkg: BTreeMap<String, SubsetPackage>,
+        }
+        #[derive(Deserialize)]
+        struct SubsetPackage {
+            target: BTreeMap<TargetTuple, TargetedPackage>,
+        }
+        let mut pkg = toml::from_str::<Subset>(&text[rust?]).ok()?.pkg;
+        let tpkg = pkg.remove("rust")?.target.remove(target)?;
+        Some((reverse_renames, tpkg.components))
+    }
+
     pub(crate) fn parse_date(header: &str) -> anyhow::Result<String> {
         Ok(toml::from_str::<Self>(header)?.date)
     }
@@ -512,6 +563,70 @@ impl Manifest {
     }
 }
 
+/// Iterates over the sections of a TOML `text`, each starting at a header line.
+///
+/// Text before the first header is a section with an empty name.
+struct SectionIter<'a> {
+    text: &'a str,
+    /// Where the next section starts, or `None` when done.
+    pos: Option<usize>,
+}
+
+impl<'a> SectionIter<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, pos: Some(0) }
+    }
+}
+
+impl<'a> Iterator for SectionIter<'a> {
+    type Item = Section<'a>;
+
+    fn next(&mut self) -> Option<Section<'a>> {
+        let start = self.pos?;
+        let mut name = "";
+        let mut end = start;
+        for line in self.text[start..].split_inclusive('\n') {
+            // A header line is a line whose first character other than space or tab is `[`.
+            if let Some(header) = line.trim_start_matches([' ', '\t']).strip_prefix('[') {
+                if end > start {
+                    break;
+                }
+                let header = header.trim_start_matches('[');
+                name = header.find([']', '\n']).map_or(header, |i| &header[..i]);
+            }
+            end += line.len();
+        }
+        self.pos = (end < self.text.len()).then_some(end);
+        Some(Section {
+            name,
+            range: start..end,
+        })
+    }
+}
+
+struct Section<'a> {
+    /// The table name in the header, or empty for the text before the first header.
+    name: &'a str,
+    range: Range<usize>,
+}
+
+impl Section<'_> {
+    /// Returns whether this section is `table` or one of its sub-tables.
+    fn is_in(&self, table: &str) -> bool {
+        self.name
+            .strip_prefix(table)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    }
+
+    /// Extends `run` with this section, or returns `None` if that would leave a gap.
+    fn extend(&self, run: &Option<Range<usize>>) -> Option<Range<usize>> {
+        match run {
+            None => Some(self.range.clone()),
+            Some(run) => (run.end == self.range.start).then_some(run.start..self.range.end),
+        }
+    }
+}
+
 impl Package {
     pub fn get_target(&self, target: Option<&TargetTuple>) -> anyhow::Result<&TargetedPackage> {
         match &self.targets {
@@ -675,7 +790,10 @@ impl fmt::Display for ManifestVersion {
 mod tests {
     use crate::{
         RustupError,
-        dist::{TargetTuple, manifest::Manifest},
+        dist::{
+            TargetTuple,
+            manifest::{Manifest, Renamed, SectionIter},
+        },
     };
 
     // Example manifest from https://public.etherpad-mozilla.org/p/Rust-infra-work-week
@@ -731,6 +849,53 @@ mod tests {
         assert_eq!(manifest.renames["cargo-old"].to, "cargo");
         assert_eq!(1, manifest.reverse_renames.len());
         assert_eq!(manifest.reverse_renames["cargo"], "cargo-old");
+    }
+
+    #[test]
+    fn parse_components_subset_renames_match_full_parse() {
+        let mut two_renames = Manifest::parse(EXAMPLE2).unwrap();
+        let to = "rust-docs".to_owned();
+        two_renames.renames.insert("rls".to_owned(), Renamed { to });
+        let two_renames = two_renames.stringify().unwrap();
+
+        let target = TargetTuple::new("x86_64-unknown-linux-gnu");
+        for text in [EXAMPLE, EXAMPLE_REORDERED, EXAMPLE2, &two_renames] {
+            let stringified = Manifest::parse(text).unwrap().stringify().unwrap();
+            for text in [text, &stringified] {
+                let reverse_renames = Manifest::parse(text).unwrap().reverse_renames;
+                let subset = Manifest::parse_components_subset(text, &target);
+                assert_eq!(subset.map(|(r, _)| r), Some(reverse_renames), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn sections_belong_only_to_their_table() {
+        let text = "\
+manifest-version = 2
+[pkg.rust.target.x86_64-unknown-linux-gnux32]
+[pkg.rust.target.x86_64-unknown-linux-gnu]
+[[pkg.rust.target.x86_64-unknown-linux-gnu.components]]
+[renames.a]
+";
+        let table_text = |table| {
+            SectionIter::new(text)
+                .filter(|section| section.is_in(table))
+                .map(|section| &text[section.range])
+                .collect::<String>()
+        };
+
+        #[rustfmt::skip]
+        let cases = [
+            ("", "manifest-version = 2\n"),
+            ("pkg.rust.target.x86_64-unknown-linux-gnu", "[pkg.rust.target.x86_64-unknown-linux-gnu]\n[[pkg.rust.target.x86_64-unknown-linux-gnu.components]]\n"),
+            ("pkg.rust.target.x86_64-unknown-linux-gnux32", "[pkg.rust.target.x86_64-unknown-linux-gnux32]\n"),
+            ("renames", "[renames.a]\n"),
+            ("pkg.rust.target.x86_64-unknown-linux", ""),
+        ];
+        for (table, expected) in cases {
+            assert_eq!(table_text(table), expected, "{table}");
+        }
     }
 
     #[test]
