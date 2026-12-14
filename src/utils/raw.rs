@@ -233,8 +233,9 @@ pub fn symlink_dir_with_canonicalizer(
     // we fallback to creating a directory junction.
     // We prefer to use symlinks here because junction point paths, unlike symlinks,
     // must always be absolute. This makes moving the rustup directory difficult.
-    std::os::windows::fs::symlink_dir(src, dest)
-        .or_else(|_| symlink_junction_inner(src, dest, canonicalizer))
+    // std::os::windows::fs::symlink_dir(src, dest)
+    //     .or_else(|_| symlink_junction_inner(src, dest, canonicalizer))
+    symlink_junction_inner(src, dest, canonicalizer)
 }
 
 // Creating a directory junction on windows involves dealing with reparse
