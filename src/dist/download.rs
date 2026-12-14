@@ -1,5 +1,6 @@
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     fs,
     io::Read,
     ops,
@@ -10,6 +11,7 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use indicatif::{MultiProgress, ProgressBar, ProgressBarIter, ProgressDrawTarget, ProgressStyle};
+use reqwest::header::{self, HeaderValue};
 use sha2::{Digest, Sha256};
 use tokio::task::spawn_blocking;
 use tracing::{debug, info, warn};
@@ -22,9 +24,10 @@ use crate::{
         manifest::{Manifest, ManifestWithHash},
         temp,
     },
-    download::{DownloadOptions, should_keep_partial},
+    download::{Download, DownloadOptions, should_keep_partial},
     errors::RustupError,
     process::Process,
+    settings::{ServerAuthorization, ServerConfig},
     utils::{self, LockFile},
 };
 
@@ -36,6 +39,7 @@ pub struct DownloadCfg<'a> {
     pub(super) tracker: DownloadTracker,
     pub permit_copy_rename: bool,
     pub process: &'a Process,
+    servers: BTreeMap<String, ServerConfig>,
     /// Held for as long as the download and temp directories are in use.
     dirs_lock: LockFile,
 }
@@ -43,7 +47,8 @@ pub struct DownloadCfg<'a> {
 impl<'a> DownloadCfg<'a> {
     /// construct a download configuration
     pub(crate) fn new(cfg: &'a Cfg<'a>) -> anyhow::Result<Self> {
-        Self::with_dirs(
+        let servers = cfg.settings_file.with(|s| Ok(s.servers.clone()))?;
+        let mut dl_cfg = Self::with_dirs(
             &cfg.download_dir,
             Arc::new(temp::Context::new(
                 cfg.rustup_dir.join("tmp"),
@@ -51,7 +56,9 @@ impl<'a> DownloadCfg<'a> {
             )),
             !cfg.quiet,
             cfg.process,
-        )
+        )?;
+        dl_cfg.servers = servers;
+        Ok(dl_cfg)
     }
 
     pub(super) fn with_dirs(
@@ -68,8 +75,39 @@ impl<'a> DownloadCfg<'a> {
             tracker: DownloadTracker::new(display_progress, process),
             permit_copy_rename: process.permit_copy_rename(),
             process,
+            servers: BTreeMap::new(),
             dirs_lock,
         })
+    }
+
+    pub(crate) fn start_download<'b>(
+        &'b self,
+        url: &'b Url,
+        path: &'b Path,
+    ) -> anyhow::Result<Download<'b>> {
+        let download = DownloadOptions::try_from(self.process)?.start(url, path);
+        let Some(host) = url.host_str() else {
+            return Ok(download);
+        };
+        // This only matches on custom mirrors with an authorization header in settings.toml.
+        // Additionally, reqwest drops the `Authorization` header for cross-origin redirects.
+        let Some(ServerAuthorization { env: var }) = self
+            .servers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(host))
+            .and_then(|(_, s)| s.authorization.as_ref())
+        else {
+            return Ok(download);
+        };
+
+        let raw = self.process.var(var).with_context(|| {
+            format!("environment variable `{var}` configured for server `{host}` is not set")
+        })?;
+        let mut val = HeaderValue::from_str(&raw).with_context(|| {
+            format!("invalid Authorization header value in environment variable `{var}`")
+        })?;
+        val.set_sensitive(true);
+        Ok(download.with_header(header::AUTHORIZATION, val))
     }
 
     /// Same as [`DownloadCfg::download()`], but also retries the download if it fails.
@@ -149,8 +187,8 @@ impl<'a> DownloadCfg<'a> {
         }
 
         let mut hasher = Sha256::new();
-        let mut download = DownloadOptions::try_from(self.process)?
-            .start(url, &partial_file_path)
+        let mut download = self
+            .start_download(url, &partial_file_path)?
             .with_hasher(&mut hasher)
             .with_status(status)
             .with_resume();
@@ -236,8 +274,7 @@ impl<'a> DownloadCfg<'a> {
     pub(crate) async fn download_hash(&self, url: &str) -> anyhow::Result<String> {
         let hash_url = utils::parse_url(&(url.to_owned() + ".sha256"))?;
         let hash_file = self.tmp_cx.new_file()?;
-        DownloadOptions::try_from(self.process)?
-            .start(&hash_url, &hash_file)
+        self.start_download(&hash_url, &hash_file)?
             .download()
             .await?;
 
@@ -375,9 +412,7 @@ impl<'a> DownloadCfg<'a> {
         let file = self.tmp_cx.new_file_with_ext("", ext)?;
 
         let mut hasher = Sha256::new();
-        let download = DownloadOptions::try_from(self.process)?
-            .start(&url, &file)
-            .with_hasher(&mut hasher);
+        let download = self.start_download(&url, &file)?.with_hasher(&mut hasher);
 
         let mut download = match status {
             Some(status) => download.with_status(status),
@@ -630,5 +665,87 @@ mod tests {
         download_cfg().clean_all().unwrap();
         assert!(!download.exists());
         assert!(!temp_file.exists());
+    }
+
+    #[test]
+    fn start_download_attaches_authorization_for_matching_host() {
+        let home = tempfile::tempdir().unwrap();
+        let download_dir = home.path().join("downloads");
+        let tmp_cx = Arc::new(temp::Context::new(
+            home.path().join("tmp"),
+            DEFAULT_DIST_SERVER,
+        ));
+        let out = home.path().join("out");
+        let servers = crate::settings::Settings::parse(
+            r#"version = "12"
+[servers."Mirror.Example.com"]
+authorization = { env = "MIRROR_AUTH" }
+"#,
+        )
+        .unwrap()
+        .servers;
+
+        // Matching host resolves the env var and marks the header sensitive.
+        let tp = TestProcess::with_vars([("MIRROR_AUTH".into(), "Bearer secret".into())].into());
+        let mut dl_cfg =
+            DownloadCfg::with_dirs(&download_dir, tmp_cx.clone(), false, &tp.process).unwrap();
+        dl_cfg.servers = servers.clone();
+
+        let matched =
+            Url::parse("https://mirror.example.com/dist/channel-rust-stable.toml").unwrap();
+        let dl = dl_cfg.start_download(&matched, &out).unwrap();
+        let val = dl.headers().get(header::AUTHORIZATION).unwrap();
+        assert_eq!(val, "Bearer secret");
+        assert!(val.is_sensitive());
+
+        // The host matches case-insensitively on any scheme and port.
+        for url in [
+            "http://mirror.example.com/dist/file",
+            "https://mirror.example.com:8443/dist/file",
+        ] {
+            let url = Url::parse(url).unwrap();
+            let dl = dl_cfg.start_download(&url, &out).unwrap();
+            assert!(
+                dl.headers().contains_key(header::AUTHORIZATION),
+                "missing header for {url}"
+            );
+        }
+
+        // Other hosts, and URLs without a host, get no header.
+        for url in [
+            "https://other.example.com/dist/file",
+            "file:///srv/mirror/file",
+        ] {
+            let url = Url::parse(url).unwrap();
+            let dl = dl_cfg.start_download(&url, &out).unwrap();
+            assert!(dl.headers().is_empty(), "unexpected headers for {url}");
+        }
+
+        // Unset env var errors for the configured server, but does not affect other servers.
+        let tp_unset = TestProcess::default();
+        let mut dl_cfg_unset =
+            DownloadCfg::with_dirs(&download_dir, tmp_cx.clone(), false, &tp_unset.process)
+                .unwrap();
+        dl_cfg_unset.servers = servers.clone();
+        assert!(dl_cfg_unset.start_download(&matched, &out).is_err());
+        let other = Url::parse("https://other.example.com/dist/file").unwrap();
+        assert!(
+            dl_cfg_unset
+                .start_download(&other, &out)
+                .unwrap()
+                .headers()
+                .is_empty()
+        );
+
+        // Invalid header value errors without leaking the secret.
+        let tp_bad =
+            TestProcess::with_vars([("MIRROR_AUTH".into(), "leak-me\nnewline".into())].into());
+        let mut dl_cfg_bad =
+            DownloadCfg::with_dirs(&download_dir, tmp_cx, false, &tp_bad.process).unwrap();
+        dl_cfg_bad.servers = servers;
+        let Err(err) = dl_cfg_bad.start_download(&matched, &out) else {
+            panic!("expected error for invalid header value");
+        };
+        assert!(!format!("{err:#}").contains("leak-me"));
     }
 }

@@ -6,13 +6,13 @@ use std::{
     str::FromStr,
 };
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use same_file::Handle;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     cli::self_update::SelfUpdateMode,
-    dist::{Profile, Switch},
+    dist::{DEFAULT_DIST_SERVER, Profile, Switch},
     errors::RustupError,
     utils::{self, LockedFile},
 };
@@ -124,6 +124,10 @@ pub struct Settings {
     pub auto_install: Option<Switch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_hint: Option<Switch>,
+    /// Per-server configuration, keyed by the server URL's [`url::Url::host_str`]
+    /// (matched case-insensitively).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub servers: BTreeMap<String, ServerConfig>,
 }
 
 impl Settings {
@@ -164,12 +168,34 @@ impl Settings {
     }
 
     pub(crate) fn parse(data: &str) -> anyhow::Result<Self> {
-        toml::from_str(data).context("error parsing settings")
+        let settings: Self = toml::from_str(data).context("error parsing settings")?;
+        let default = utils::parse_url(DEFAULT_DIST_SERVER)?;
+        if let Some(host) = default.host_str()
+            && settings
+                .servers
+                .keys()
+                .any(|key| key.eq_ignore_ascii_case(host))
+        {
+            bail!("custom server configuration is not allowed for `{host}`");
+        }
+        Ok(settings)
     }
 
     fn stringify(&self) -> anyhow::Result<String> {
         Ok(toml::to_string(self)?)
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ServerConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authorization: Option<ServerAuthorization>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ServerAuthorization {
+    /// Environment variable holding the full `Authorization` header value.
+    pub env: String,
 }
 
 /// Whether `path` leads to the directory behind `dir`.
@@ -340,5 +366,12 @@ default_host_tuple = "stable-aarch64-apple-darwin"
             assert_eq!(s, &Settings::default());
             Ok(())
         })
+    }
+
+    #[test]
+    fn servers_reject_default_dist_host() {
+        let raw = "version = \"12\"\n[servers.\"Static.Rust-Lang.org\"]\n";
+        let err = Settings::parse(raw).unwrap_err();
+        assert!(format!("{err:#}").contains("not allowed"), "{err:#}");
     }
 }
