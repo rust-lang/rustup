@@ -3077,9 +3077,9 @@ dependencies = [
 
 [[package]]
 name = "windows-bindgen"
-version = "0.103.1"
+version = "0.104.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67598544cfa118f2786703620bbdcc7d294a69cb498d74118560d0a59a1b2c84"
+checksum = "5e867aa8d7088b0ca33e438ae436aef51e8ba6d7149ffe63172baab57e5edeb5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3089,9 +3089,9 @@ dependencies = [
 
 [[package]]
 name = "windows-default"
-version = "0.102.1"
+version = "0.103.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "647413398b9a677ab6a4b532c5d7ccbbaa4b67b32c144a57d439af83b7e86c1f"
+checksum = "7a488f62275089623dc45deebec55c04eddc5f54c8083e65461b684847bcd132"
 
 [[package]]
 name = "windows-link"
