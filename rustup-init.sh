@@ -55,8 +55,8 @@ Options:
           Choose a default toolchain to install. Use 'none' to not install any toolchains at all
       --profile <PROFILE>
           [default: default] [possible values: minimal, default, complete]
-  -c, --component <COMPONENT>
-          Comma-separated list of component names to also install
+  -c, --component <COMPONENT>...
+          Space- or comma-separated list of component names to also install
   -t, --target <TARGET>
           Comma-separated list of target names to also install
       --no-update-default-toolchain

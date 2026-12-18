@@ -1358,6 +1358,36 @@ rls-[HOST_TUPLE] (installed)
 }
 
 #[tokio::test]
+async fn install_with_space_separated_components() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect([
+            "rustup-init",
+            "-y",
+            "--no-modify-path",
+            "--default-toolchain",
+            "nightly",
+            "-c",
+            "rls",
+            "rust-analysis,rust-src",
+        ])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "list", "--installed"])
+        .await
+        .with_stdout(snapbox::str![[r#"
+...
+rls-[HOST_TUPLE]
+rust-analysis-[HOST_TUPLE]
+...
+rust-src
+...
+"#]])
+        .is_ok();
+}
+
+#[tokio::test]
 async fn install_minimal_profile() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config

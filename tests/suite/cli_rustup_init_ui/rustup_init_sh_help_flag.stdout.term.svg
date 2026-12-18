@@ -54,9 +54,9 @@
 </tspan>
     <tspan x="10px" y="352px"><tspan>          [default: default] [possible values: minimal, default, complete]</tspan>
 </tspan>
-    <tspan x="10px" y="370px"><tspan>  -c, --component &lt;COMPONENT&gt;</tspan>
+    <tspan x="10px" y="370px"><tspan>  -c, --component &lt;COMPONENT&gt;...</tspan>
 </tspan>
-    <tspan x="10px" y="388px"><tspan>          Comma-separated list of component names to also install</tspan>
+    <tspan x="10px" y="388px"><tspan>          Space- or comma-separated list of component names to also install</tspan>
 </tspan>
     <tspan x="10px" y="406px"><tspan>  -t, --target &lt;TARGET&gt;</tspan>
 </tspan>

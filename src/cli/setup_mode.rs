@@ -48,8 +48,8 @@ struct RustupInit {
     #[arg(long, value_enum, default_value_t)]
     profile: Profile,
 
-    /// Comma-separated list of component names to also install
-    #[arg(short, long, value_delimiter = ',')]
+    /// Space- or comma-separated list of component names to also install
+    #[arg(short, long, value_delimiter = ',', num_args = 1..)]
     component: Vec<String>,
 
     /// Comma-separated list of target names to also install
