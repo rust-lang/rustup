@@ -310,6 +310,18 @@ enum RustupSubcmd {
     },
 }
 
+fn install_toolchain_value_parser(s: &str) -> anyhow::Result<PartialChannelToolchainName> {
+    PartialChannelToolchainName::from_str(s).map_err(|err| {
+        if s == "target" {
+            anyhow!(
+                "{err}\n\nhelp: to add a target, use `rustup target add <TARGET>`\n      keep any `+toolchain` override immediately after `rustup`"
+            )
+        } else {
+            err
+        }
+    })
+}
+
 fn update_toolchain_value_parser(s: &str) -> anyhow::Result<PartialChannelToolchainName> {
     PartialChannelToolchainName::from_str(s).inspect_err(|_| {
         if s == "self" {
@@ -473,6 +485,7 @@ struct UpdateOpts {
     #[arg(
         help = official_toolchain_arg_help(),
         num_args = 1..,
+        value_parser = install_toolchain_value_parser,
     )]
     toolchain: Vec<PartialChannelToolchainName>,
 
