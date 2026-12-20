@@ -45,7 +45,7 @@ use std::{
     fmt::{self, Display},
     io,
     ops::Deref,
-    path::{Path, PathBuf},
+    path::{MAIN_SEPARATOR, Path, PathBuf, is_separator},
     str::FromStr,
 };
 
@@ -250,7 +250,13 @@ impl FromStr for ToolchainName {
 impl Display for ToolchainName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Custom(t) => write!(f, "{t}"),
+            Self::Custom(t) => match t.shared_toolchain_dir() {
+                Some(shared_toolchain_dir) => match t.name().is_empty() {
+                    true => write!(f, "+{shared_toolchain_dir}"),
+                    false => write!(f, "+{shared_toolchain_dir}/{}", t.name()),
+                },
+                None => write!(f, "{t}"),
+            },
             Self::Channel(t) => write!(f, "{t}"),
         }
     }
@@ -387,13 +393,19 @@ impl Display for ToolchainNameOrPath {
 /// A custom toolchain name, but not an official toolchain name
 /// (e.g. my-custom-toolchain)
 #[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-pub struct CustomToolchainName(String);
+pub struct CustomToolchainName {
+    /// Name for link pointing to external toolchains dir
+    pub shared_toolchain_dir: Option<String>,
+    pub name: String,
+}
 
-impl Deref for CustomToolchainName {
-    type Target = str;
+impl CustomToolchainName {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 
-    fn deref(&self) -> &str {
-        &self.0
+    pub fn shared_toolchain_dir(&self) -> Option<&str> {
+        self.shared_toolchain_dir.as_deref()
     }
 }
 
@@ -405,14 +417,30 @@ impl FromStr for CustomToolchainName {
         if candidate.parse::<PartialChannelToolchainName>().is_ok() || candidate == "none" {
             Err(InvalidName::CustomName(candidate.into()))
         } else {
-            Ok(Self(candidate.into()))
+            // Validate should have rejected any extra path separators.
+            match candidate.split_once(MAIN_SEPARATOR) {
+                Some((shared_toolchain_dir, name)) => Ok(Self {
+                    shared_toolchain_dir: Some(shared_toolchain_dir.into()),
+                    name: name.into(),
+                }),
+                None => Ok(Self {
+                    shared_toolchain_dir: None,
+                    name: candidate.into(),
+                }),
+            }
         }
     }
 }
 
 impl Display for CustomToolchainName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        match &self.shared_toolchain_dir {
+            Some(dir) => match self.name.is_empty() {
+                true => write!(f, "+{dir}"),
+                false => write!(f, "+{dir}{}{}", MAIN_SEPARATOR, self.name),
+            },
+            None => write!(f, "{}", self.name),
+        }
     }
 }
 
@@ -527,17 +555,21 @@ fn validate_name(candidate: &str) -> Result<&str, InvalidName> {
     if let Some(without_dash) = candidate.strip_prefix('-') {
         return Err(InvalidName::DashPrefix(without_dash.to_owned()));
     }
-    // `.` and `..` pass the profile but would escape or alias the toolchains
-    // directory, so they need rejecting on their own.
-    if !matches!(candidate, "." | "..")
-        && candidate
-            .chars()
-            .all(|c| c.identifier_allowed() && !EXCLUDED.contains(&c))
-    {
-        Ok(candidate)
-    } else {
-        Err(InvalidName::ToolchainName(candidate.to_owned()))
+
+    // This may be shared toolchain.
+    for part in candidate.splitn(2, is_separator) {
+        // `.` and `..` pass the profile but would escape or alias the toolchains
+        // directory, so they need rejecting on their own.
+        if matches!(part, "." | "..")
+            || part
+                .chars()
+                .any(|c| !c.identifier_allowed() || EXCLUDED.contains(&c))
+        {
+            return Err(InvalidName::ToolchainName(candidate.to_owned()));
+        }
     }
+
+    Ok(candidate)
 }
 
 /// Normalizes candidate toolchain name using generic rules.
