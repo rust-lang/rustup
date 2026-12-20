@@ -17,7 +17,13 @@
 - `RUSTUP_DIST_SERVER` (default: `https://static.rust-lang.org`). Sets the root
   URL for downloading static resources related to Rust. You can change this to
   instead use a local mirror, or to test the binaries from the staging
-  directory.
+  directory. A mirror that needs an `Authorization` header can be given one in
+  the [settings file], naming the environment variable that holds its value:
+
+  ```toml
+  [servers."mirror.example.com"]
+  authorization = { env = "MIRROR_AUTH" }
+  ```
 
 - ~~`RUSTUP_DIST_ROOT`~~ _deprecated_ (default: `https://static.rust-lang.org/dist`).
   Use `RUSTUP_DIST_SERVER` instead.
@@ -77,5 +83,6 @@
 [directive syntax]: https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives
 [dc]: https://docs.docker.com/storage/storagedriver/overlayfs-driver/#modifying-files-or-directories
 [override]: overrides.md
+[settings file]: configuration.md
 [tracing viewer]: https://github.com/catapult-project/catapult/blob/master/tracing/README.md
 [rustup issue tracker]: https://github.com/rust-lang/rustup/issues
