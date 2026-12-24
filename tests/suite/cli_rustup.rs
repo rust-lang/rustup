@@ -2380,6 +2380,83 @@ info: it's active because: overridden by '[TOOLCHAIN_FILE]'
 }
 
 #[tokio::test]
+async fn toolchain_install_default_with_rust_toolchain_toml() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+
+    let cwd = cx.config.current_dir();
+    let toolchain_file = cwd.join("rust-toolchain.toml");
+    raw::write_file(&toolchain_file, "[toolchain]\nchannel = \"nightly\"").unwrap();
+
+    cx.config
+        .expect(["rustup", "install", "--default"])
+        .await
+        .extend_redactions([("[TOOLCHAIN_FILE]", &toolchain_file)])
+        .with_stderr(snapbox::str![[r#"
+info: syncing channel updates for nightly-[HOST_TUPLE]
+info: latest update on 2015-01-02 for version 1.3.0 (hash-nightly-2)
+info: downloading 4 components
+info: the active toolchain `nightly-[HOST_TUPLE]` has been installed
+info: it's active because: overridden by '[TOOLCHAIN_FILE]'
+info: default toolchain set to nightly-[HOST_TUPLE]
+
+"#]])
+        .is_ok();
+
+    fs::remove_file(&toolchain_file).unwrap();
+
+    cx.config
+        .expect(["rustup", "show", "active-toolchain"])
+        .await
+        .with_stdout(snapbox::str![[r#"
+nightly-[HOST_TUPLE] (default)
+
+"#]])
+        .is_ok();
+}
+
+#[tokio::test]
+async fn toolchain_install_default_with_path_toolchain_toml() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "toolchain", "install", "nightly"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "default", "none"])
+        .await
+        .is_ok();
+
+    let toolchain_path = cx
+        .config
+        .rustupdir
+        .join("toolchains")
+        .join(format!("nightly-{}", this_host_tuple()));
+    let toolchain_file = cx.config.current_dir().join("rust-toolchain.toml");
+    raw::write_file(
+        &toolchain_file,
+        &format!("[toolchain]\npath='{}'", toolchain_path.to_str().unwrap()),
+    )
+    .unwrap();
+
+    cx.config
+        .expect(["rustup", "install", "--default"])
+        .await
+        .is_err()
+        .with_stderr(snapbox::str![[r#"
+...
+error: Cannot set path based toolchain `[..]` as default
+
+"#]]);
+
+    fs::remove_file(&toolchain_file).unwrap();
+
+    cx.config
+        .expect(["rustup", "show", "active-toolchain"])
+        .await
+        .is_err();
+}
+
+#[tokio::test]
 async fn toolchain_install_no_change_with_no_update() {
     let mut cx = CliTestContext::new(Scenario::None).await;
 
