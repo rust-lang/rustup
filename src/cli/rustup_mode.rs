@@ -1311,6 +1311,21 @@ async fn update(
             .await?;
         info!("the active toolchain `{}` has been installed", *toolchain);
         info!("it's active because: {}", source.to_reason());
+
+        if opts.default {
+            match &*toolchain {
+                ToolchainNameOrPath::Named(name) => {
+                    let partial: PartialToolchainName = name.to_string().parse()?;
+                    cfg.set_default(Some(&partial))?;
+                }
+                ToolchainNameOrPath::Path(path) => {
+                    anyhow::bail!(
+                        "Cannot set path based toolchain `{}` as default",
+                        path.display()
+                    );
+                }
+            }
+        }
         exit_code &= self_update_mode.update(should_self_update, &dl_cfg).await?;
     } else {
         exit_code &= common::update_all_channels(cfg, opts.force, opts.check).await?;
