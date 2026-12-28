@@ -161,6 +161,7 @@ pub static LIST_OSES: &[&str] = &[
     "wasip1-threads",
     "wasip2",
     "wasip3",
+    "webp2",
     "win7-windows",
     "wrs-vxworks",
 ];

@@ -1606,9 +1606,9 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "platforms"
-version = "4.4.1"
+version = "4.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbb58b01b8de893f54387532a2bd5add0765a9a028202b12738f861aab220c96"
+checksum = "337de518e399555bb28c6f3b4894a4b82db60acfb2cb41da6f2a3ba591ceb84d"
 
 [[package]]
 name = "portable-atomic"
