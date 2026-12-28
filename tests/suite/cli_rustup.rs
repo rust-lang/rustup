@@ -5149,6 +5149,88 @@ installed targets:
 }
 
 #[tokio::test]
+async fn default_and_override_with_archless_partial_target() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+
+    let host = this_host_tuple();
+    let (_, partial_target) = host.split_once('-').unwrap();
+    let partial_toolchain = format!("beta-{partial_target}");
+
+    let mut toml_redactions = snapbox::Redactions::new();
+    toml_redactions.insert("[HOST_TUPLE]", host).unwrap();
+    toml_redactions
+        .insert("[PARTIAL_TOOLCHAIN]", partial_toolchain.clone())
+        .unwrap();
+    let toml_assert = snapbox::Assert::new()
+        .action_env(snapbox::assert::DEFAULT_ACTION_ENV)
+        .redact_with(toml_redactions);
+
+    cx.config
+        .expect(["rustup", "default", &partial_toolchain])
+        .await
+        .is_ok();
+
+    let settings_file = cx.config.rustupdir.join("settings.toml");
+    toml_assert.eq(
+        fs::read_to_string(&settings_file).unwrap(),
+        snapbox::str![[r#"
+...
+default_host_tuple = "[HOST_TUPLE]"
+default_toolchain = "[PARTIAL_TOOLCHAIN]"
+...
+"#]],
+    );
+
+    cx.config
+        .expect(["rustup", "default"])
+        .await
+        .is_ok()
+        .with_stdout(snapbox::str![[r#"
+beta-[HOST_TUPLE] (default)
+
+"#]]);
+
+    cx.config.expect(["rustc", "--version"]).await.is_ok();
+
+    cx.config
+        .expect(["rustup", "default", "none"])
+        .await
+        .is_ok();
+
+    cx.config
+        .expect(["rustup", "override", "set", &partial_toolchain])
+        .await
+        .is_ok();
+
+    cx.config
+        .expect(["rustup", "show", "active-toolchain"])
+        .await
+        .is_ok()
+        .with_stdout(snapbox::str![[r#"
+beta-[HOST_TUPLE] (directory override for '[..]')
+
+"#]]);
+
+    cx.config.expect(["rustc", "--version"]).await.is_ok();
+
+    cx.config
+        .expect(["rustup", "toolchain", "pin"])
+        .await
+        .is_ok();
+
+    let toolchain_file = cx.config.current_dir().join("rust-toolchain.toml");
+    toml_assert.eq(
+        fs::read_to_string(&toolchain_file).unwrap(),
+        snapbox::str![[r#"
+...
+[toolchain]
+channel = "[PARTIAL_TOOLCHAIN]"
+
+"#]],
+    );
+}
+
+#[tokio::test]
 async fn pin_default() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
 

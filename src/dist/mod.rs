@@ -1405,6 +1405,33 @@ mod tests {
     }
 
     #[test]
+    fn partial_channel_toolchain_name_display_roundtrip() {
+        let cases = [
+            "stable",
+            "stable-i386",
+            "stable-gnu",
+            "stable-msvc",
+            "stable-pc-windows",
+            "stable-pc-windows-msvc",
+            "stable-i386-gnu",
+            "stable-i386-pc-windows",
+            "stable-i386-pc-windows-gnu",
+            "nightly-2026-01-01-gnu",
+            "1.80.0-pc-windows-gnu",
+        ];
+
+        for input in cases {
+            let parsed = PartialChannelToolchainName::from_str(input).unwrap();
+            let displayed = parsed.to_string();
+            assert_eq!(displayed, input);
+            assert_eq!(
+                PartialChannelToolchainName::from_str(&displayed).unwrap(),
+                parsed
+            );
+        }
+    }
+
+    #[test]
     fn compatible_host_tuples() {
         static CASES: &[(&str, &[&str], &[&str])] = &[
             (
