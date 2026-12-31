@@ -1005,13 +1005,47 @@ async fn add_extension_that_is_required_component() {
     cx.update_from_dist(&adds, &[], false).await.unwrap();
 }
 
-#[test]
-#[ignore]
-fn add_extensions_for_same_manifest_does_not_reinstall_other_components() {}
+#[tokio::test]
+async fn add_extensions_for_same_manifest_does_not_reinstall_other_components() {
+    let cx = TestContext::new(None, GZOnly);
+    assert_eq!(
+        cx.update_from_dist(&[], &[], false).await.unwrap(),
+        UpdateStatus::Changed
+    );
 
-#[test]
-#[ignore]
-fn add_extensions_for_same_manifest_when_extension_already_installed() {}
+    let rustc_path = cx.prefix.path().join("bin/rustc");
+    fs::write(&rustc_path, b"sentinel").unwrap();
+
+    let adds = vec![Component::std(TargetTuple::new("i686-apple-darwin"))];
+    assert_eq!(
+        cx.update_from_dist(&adds, &[], false).await.unwrap(),
+        UpdateStatus::Changed
+    );
+
+    assert!(utils::path_exists(
+        cx.prefix.path().join("lib/i686-apple-darwin/libstd.rlib")
+    ));
+    assert_eq!(fs::read(&rustc_path).unwrap(), b"sentinel");
+}
+
+#[tokio::test]
+async fn add_extensions_for_same_manifest_when_extension_already_installed() {
+    let cx = TestContext::new(None, GZOnly);
+    let adds = vec![Component::std(TargetTuple::new("i686-apple-darwin"))];
+    assert_eq!(
+        cx.update_from_dist(&adds, &[], false).await.unwrap(),
+        UpdateStatus::Changed
+    );
+
+    let ext_path = cx.prefix.path().join("lib/i686-apple-darwin/libstd.rlib");
+    fs::write(&ext_path, b"sentinel").unwrap();
+
+    assert_eq!(
+        cx.update_from_dist(&adds, &[], false).await.unwrap(),
+        UpdateStatus::Unchanged
+    );
+    assert_eq!(fs::read(&ext_path).unwrap(), b"sentinel");
+}
 
 #[tokio::test]
 async fn add_extensions_does_not_remove_other_components() {
@@ -1180,9 +1214,28 @@ async fn remove_extension_not_installed() {
     cx.update_from_dist(&[], &removes, false).await.unwrap();
 }
 
-#[test]
-#[ignore]
-fn remove_extensions_for_same_manifest_does_not_reinstall_other_components() {}
+#[tokio::test]
+async fn remove_extensions_for_same_manifest_does_not_reinstall_other_components() {
+    let cx = TestContext::new(None, GZOnly);
+    let ext = vec![Component::std(TargetTuple::new("i686-apple-darwin"))];
+    assert_eq!(
+        cx.update_from_dist(&ext, &[], false).await.unwrap(),
+        UpdateStatus::Changed
+    );
+
+    let rustc_path = cx.prefix.path().join("bin/rustc");
+    fs::write(&rustc_path, b"sentinel").unwrap();
+
+    assert_eq!(
+        cx.update_from_dist(&[], &ext, false).await.unwrap(),
+        UpdateStatus::Changed
+    );
+
+    assert!(!utils::path_exists(
+        cx.prefix.path().join("lib/i686-apple-darwin/libstd.rlib")
+    ));
+    assert_eq!(fs::read(&rustc_path).unwrap(), b"sentinel");
+}
 
 #[tokio::test]
 async fn remove_extensions_does_not_remove_other_components() {
