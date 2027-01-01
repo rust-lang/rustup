@@ -64,7 +64,7 @@ use crate::{
         ChannelToolchainName, DistOptions, PartialChannelToolchainName, Profile, TargetTuple,
         download::DownloadCfg,
     },
-    download::{DownloadError, DownloadOptions},
+    download::DownloadError,
     errors::RustupError,
     install::{InstallMethod, UpdateStatus},
     process::Process,
@@ -1322,8 +1322,8 @@ async fn prepare_update(dl_cfg: &DownloadCfg<'_>) -> anyhow::Result<Option<Prepa
             ) =>
         {
             warn!(url = %download_url, "`.sha256` checksum not found, skipping hash check");
-            DownloadOptions::try_from(dl_cfg.process)?
-                .start(&download_url, &prepared_updater)
+            dl_cfg
+                .start_download(&download_url, &prepared_updater)?
                 .download()
                 .await?;
         }
@@ -1350,8 +1350,8 @@ async fn get_available_rustup_version(dl_cfg: &DownloadCfg<'_>) -> anyhow::Resul
     let release_file_url = format!("{update_root}/release-stable.toml");
     let release_file_url = utils::parse_url(&release_file_url)?;
     let release_file = tempdir.path().join("release-stable.toml");
-    DownloadOptions::try_from(dl_cfg.process)?
-        .start(&release_file_url, &release_file)
+    dl_cfg
+        .start_download(&release_file_url, &release_file)?
         .download()
         .await?;
 

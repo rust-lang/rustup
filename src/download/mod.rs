@@ -14,7 +14,10 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use reqwest::{Client, ClientBuilder, Proxy, header};
+use reqwest::{
+    Client, ClientBuilder, Proxy,
+    header::{self, HeaderMap, HeaderName, HeaderValue},
+};
 #[cfg(feature = "reqwest-rustls-tls")]
 use rustls::crypto::aws_lc_rs;
 #[cfg(feature = "reqwest-rustls-tls")]
@@ -47,6 +50,7 @@ impl DownloadOptions {
             path,
             hasher: None,
             status: None,
+            headers: HeaderMap::new(),
             resume: false,
             options: *self,
         }
@@ -111,6 +115,7 @@ pub struct Download<'a> {
     path: &'a Path,
     hasher: Option<&'a mut Sha256>,
     status: Option<&'a DownloadStatus>,
+    headers: HeaderMap,
     resume: bool,
     options: DownloadOptions,
 }
@@ -124,6 +129,16 @@ impl<'a> Download<'a> {
     pub(crate) fn with_status(mut self, status: &'a DownloadStatus) -> Self {
         self.status = Some(status);
         self
+    }
+
+    pub(crate) fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.insert(name, value);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn headers(&self) -> &HeaderMap {
+        &self.headers
     }
 
     pub(crate) fn with_resume(mut self) -> Self {
@@ -292,7 +307,7 @@ impl<'a> Download<'a> {
             return Ok(());
         }
 
-        let mut req = client.get(url.as_str());
+        let mut req = client.get(url.as_str()).headers(self.headers.clone());
         if resume_from != 0 {
             req = req.header(header::RANGE, format!("bytes={resume_from}-"));
         }
