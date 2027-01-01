@@ -2295,6 +2295,93 @@ async fn update_doesnt_update_non_tracking_channels() {
 }
 
 #[tokio::test]
+async fn install_target_hint() {
+    let cx = CliTestContext::new(Scenario::None).await;
+    let commands: &[&[&str]] = &[
+        &["rustup", "add", "target", CROSS_ARCH1],
+        &["rustup", "+stable", "add", "target", CROSS_ARCH1],
+        &["rustup", "+nightly", "add", "target", CROSS_ARCH1],
+        &["rustup", "install", "target", CROSS_ARCH1],
+        &["rustup", "toolchain", "install", "target", CROSS_ARCH1],
+    ];
+    for args in commands {
+        cx.config
+            .expect(*args)
+            .await
+            .has_code(1)
+            .with_stdout("")
+            .with_stderr(snapbox::str![[r#"
+error: invalid value 'target' for '[TOOLCHAIN]...': invalid toolchain name: 'target'
+
+help: to add a target, use `rustup target add <TARGET>`
+      keep any `+toolchain` override immediately after `rustup`
+
+For more information, try '--help'.
+
+"#]]);
+    }
+}
+
+#[tokio::test]
+async fn install_target_hint_only_for_target() {
+    let cx = CliTestContext::new(Scenario::None).await;
+    cx.config
+        .expect(["rustup", "add", "not-a-toolchain"])
+        .await
+        .has_code(1)
+        .with_stdout("")
+        .with_stderr(snapbox::str![[r#"
+error: invalid value 'not-a-toolchain' for '[TOOLCHAIN]...': invalid toolchain name: 'not-a-toolchain'
+
+For more information, try '--help'.
+
+"#]]);
+}
+
+#[tokio::test]
+async fn install_target_hint_preserves_valid_commands() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "add", "stable", "--profile", "minimal"])
+        .await
+        .is_ok()
+        .without_stderr("to add a target");
+    cx.config
+        .expect(["rustup", "add", "nightly", "--profile", "minimal"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "default", "stable"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "+nightly", "target", "add", CROSS_ARCH1])
+        .await
+        .is_ok()
+        .without_stderr("to add a target");
+    assert!(cx.config.rustupdir.has(format!(
+        "toolchains/nightly-{}/lib/rustlib/{CROSS_ARCH1}/lib/libstd.rlib",
+        this_host_tuple(),
+    )));
+    assert!(!cx.config.rustupdir.has(format!(
+        "toolchains/stable-{}/lib/rustlib/{CROSS_ARCH1}/lib/libstd.rlib",
+        this_host_tuple(),
+    )));
+    cx.config
+        .expect([
+            "rustup",
+            "target",
+            "add",
+            CROSS_ARCH1,
+            "--toolchain",
+            "stable",
+        ])
+        .await
+        .is_ok()
+        .without_stderr("to add a target");
+}
+
+#[tokio::test]
 async fn toolchain_install_is_like_update() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
     cx.config
