@@ -19,7 +19,7 @@ use crate::{
     config::Cfg,
     dist::{
         Channel, ChannelToolchainName, DEFAULT_DIST_SERVER,
-        manifest::{Manifest, ManifestWithHash},
+        manifest::{Hashed, Manifest},
         temp,
     },
     download::{DownloadOptions, should_keep_partial},
@@ -127,8 +127,6 @@ impl<'a> DownloadCfg<'a> {
             lock
         } else {
             info!("waiting for another rustup process to finish a download");
-            #[cfg(feature = "test")]
-            self.process.checkpoint(CHECKPOINT_DOWNLOAD_LOCK_WAIT);
             spawn_blocking(move || lock.lock().map(|()| lock)).await??
         };
 
@@ -262,7 +260,7 @@ impl<'a> DownloadCfg<'a> {
         update_hash: Option<&Path>,
         toolchain: &ChannelToolchainName,
         cfg: &Cfg<'_>,
-    ) -> anyhow::Result<Option<ManifestWithHash>> {
+    ) -> anyhow::Result<Option<Hashed<Manifest>>> {
         let manifest_url = toolchain.manifest_v2_url(&cfg.dist_root_url, self.process);
         match self
             .download_and_check(&manifest_url, update_hash, None, ".toml")
@@ -280,7 +278,10 @@ impl<'a> DownloadCfg<'a> {
                         path: manifest_file.to_path_buf(),
                     })?;
 
-                Ok(Some(ManifestWithHash { manifest, hash }))
+                Ok(Some(Hashed {
+                    inner: manifest,
+                    hash,
+                }))
             }
             Err(err) => {
                 if let Some(RustupError::ChecksumFailed { .. }) = err.downcast_ref::<RustupError>()
@@ -595,9 +596,6 @@ impl ops::Deref for File {
 
 #[cfg(feature = "test")]
 pub const CHECKPOINT_DOWNLOAD_BEFORE_RENAME: &str = "download-before-rename";
-
-#[cfg(feature = "test")]
-pub const CHECKPOINT_DOWNLOAD_LOCK_WAIT: &str = "download-lock-wait";
 
 #[cfg(test)]
 mod tests {
