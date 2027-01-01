@@ -90,14 +90,12 @@ impl PartialTargetTuple {
 
 impl fmt::Display for PartialTargetTuple {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(arch) = &self.arch {
-            write!(f, "{arch}")?;
-        }
-        if let Some(os) = &self.os {
-            write!(f, "-{os}")?;
-        }
-        if let Some(env) = &self.env {
-            write!(f, "-{env}")?;
+        let mut parts = [&self.arch, &self.os, &self.env].into_iter().flatten();
+        if let Some(first) = parts.next() {
+            f.write_str(first)?;
+            for part in parts {
+                write!(f, "-{part}")?;
+            }
         }
         Ok(())
     }
@@ -159,6 +157,28 @@ mod test {
                 partial_target_tuple.is_none(),
                 "expected `{input}` to be `None`, was: `{partial_target_tuple:?}`"
             );
+        }
+    }
+
+    #[test]
+    fn test_partial_target_tuple_display() {
+        let cases = [
+            "",
+            "i386",
+            "pc-windows",
+            "linux",
+            "wasip1",
+            "gnu",
+            "i386-gnu",
+            "linux-gnu",
+            "pc-windows-gnu",
+            "i386-pc-windows",
+            "i386-pc-windows-gnu",
+        ];
+
+        for input in cases {
+            let partial = PartialTargetTuple::new(input).unwrap();
+            assert_eq!(partial.to_string(), input);
         }
     }
 }
