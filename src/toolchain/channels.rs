@@ -85,13 +85,17 @@ impl<'a> ChannelToolchain<'a> {
             }
 
             if targ_pkg.components.contains(&component) {
-                validated_components.push(component);
+                if !validated_components.contains(&component) {
+                    validated_components.push(component);
+                }
                 continue;
             }
 
             let wildcard_component = component.wildcard();
             if targ_pkg.components.contains(&wildcard_component) {
-                validated_components.push(wildcard_component);
+                if !validated_components.contains(&wildcard_component) {
+                    validated_components.push(wildcard_component);
+                }
                 continue;
             }
 

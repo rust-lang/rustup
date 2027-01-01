@@ -1536,6 +1536,110 @@ async fn add_target_by_component_add() {
 "#]]);
 }
 
+/// Regression test for <https://github.com/rust-lang/rustup/issues/5344>:
+/// adding the same component twice on the command line must act like adding
+/// it once instead of failing to download it twice and then hitting a
+/// conflict when installing it.
+#[tokio::test]
+async fn add_same_component_twice() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "default", "nightly"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "add", "rls", "rls"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: downloading component rls
+
+"#]])
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "list"])
+        .await
+        .is_ok()
+        .with_stdout(snapbox::str![[r#"
+...
+rls-[HOST_TUPLE] (installed)
+...
+"#]]);
+
+    // Running the same command again is a no-op.
+    cx.config
+        .expect(["rustup", "component", "add", "rls", "rls"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: component rls is up to date
+
+"#]])
+        .is_ok();
+}
+
+/// Regression test for <https://github.com/rust-lang/rustup/issues/5344>:
+/// adding a component and one of its manifest aliases (both of which resolve
+/// to the same component) must install it once.
+#[tokio::test]
+async fn add_component_and_alias_twice() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "default", "nightly"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "add", "rls", "rls-preview"])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: downloading component rls
+
+"#]])
+        .is_ok();
+    cx.config
+        .expect(["rustup", "component", "list"])
+        .await
+        .is_ok()
+        .with_stdout(snapbox::str![[r#"
+...
+rls-[HOST_TUPLE] (installed)
+...
+"#]]);
+}
+
+/// Regression test for <https://github.com/rust-lang/rustup/issues/5344>:
+/// adding the same target twice must install it once.
+#[tokio::test]
+async fn add_same_target_twice() {
+    let cx = CliTestContext::new(Scenario::SimpleV2).await;
+    cx.config
+        .expect(["rustup", "default", "nightly"])
+        .await
+        .is_ok();
+    cx.config
+        .expect(["rustup", "target", "add", CROSS_ARCH1, CROSS_ARCH1])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: downloading component rust-std-[CROSS_ARCH_I]
+
+"#]])
+        .is_ok();
+    let path = format!(
+        "toolchains/nightly-{}/lib/rustlib/{}/lib/libstd.rlib",
+        this_host_tuple(),
+        CROSS_ARCH1
+    );
+    assert!(cx.config.rustupdir.has(path));
+
+    // Running the same command again is a no-op.
+    cx.config
+        .expect(["rustup", "target", "add", CROSS_ARCH1, CROSS_ARCH1])
+        .await
+        .with_stderr(snapbox::str![[r#"
+info: component rust-std for target [CROSS_ARCH_I] is up to date
+
+"#]])
+        .is_ok();
+}
+
 #[tokio::test]
 async fn remove_target_by_component_remove() {
     let cx = CliTestContext::new(Scenario::SimpleV2).await;
