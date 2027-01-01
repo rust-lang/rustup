@@ -446,6 +446,9 @@ enum ToolchainSubcmd {
     /// Create a custom toolchain by symlinking to a directory
     #[command(after_help = toolchain_link_help())]
     Link {
+        #[arg(long)]
+        dir: bool,
+
         /// Custom toolchain name
         toolchain: CustomToolchainName,
 
@@ -813,9 +816,11 @@ pub async fn main(
             ToolchainSubcmd::List { verbose, quiet } => {
                 handle_epipe(common::list_toolchains(cfg, verbose, quiet).await)
             }
-            ToolchainSubcmd::Link { toolchain, path } => {
-                toolchain_link(cfg, &toolchain, &path).await
-            }
+            ToolchainSubcmd::Link {
+                toolchain,
+                path,
+                dir,
+            } => toolchain_link(cfg, &toolchain, &path, dir).await,
             ToolchainSubcmd::Uninstall { opts } => toolchain_remove(cfg, opts).await,
             ToolchainSubcmd::Pin { qualified } => pin_active_toolchain(qualified, cfg),
         },
@@ -1747,22 +1752,36 @@ async fn toolchain_link(
     cfg: &Cfg<'_>,
     toolchain: &CustomToolchainName,
     src: &Path,
+    dir: bool,
 ) -> anyhow::Result<ExitCode> {
-    utils::ensure_dir_exists("toolchains", &cfg.toolchains_dir)?;
-    let mut pathbuf = PathBuf::from(src);
+    if toolchain.shared_toolchain_dir().is_some() {
+        return Err(Error::msg(format!(
+            "Shared toolchain '{}' specified instead of official or custom toolchain",
+            toolchain
+        )));
+    }
 
-    pathbuf.push("lib");
-    utils::assert_is_directory(&pathbuf)?;
-    pathbuf.pop();
-    pathbuf.push("bin");
-    utils::assert_is_directory(&pathbuf)?;
-    pathbuf.push(format!("rustc{EXE_SUFFIX}"));
-    utils::assert_is_file(&pathbuf)?;
+    utils::ensure_dir_exists("toolchains", &cfg.toolchains_dir)?;
+
+    match dir {
+        true => utils::assert_is_directory(src)?,
+        false => {
+            let mut pathbuf = PathBuf::from(src);
+            pathbuf.push("lib");
+            utils::assert_is_directory(&pathbuf)?;
+            pathbuf.pop();
+            pathbuf.push("bin");
+            utils::assert_is_directory(&pathbuf)?;
+            pathbuf.push(format!("rustc{EXE_SUFFIX}"));
+            utils::assert_is_file(&pathbuf)?;
+        }
+    }
 
     InstallMethod::Link {
         src: &cfg.current_dir.join(src),
         toolchain,
         cfg,
+        dir,
     }
     .install(None)
     .await?;

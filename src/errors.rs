@@ -341,7 +341,10 @@ pub enum RustupError {
                     "\nhelp: run `rustup toolchain install{t}` to install it",
                 ))
             }
-            ToolchainName::Custom(t) => maybe_suggest_toolchain(t),
+            ToolchainName::Custom(t) => match t.shared_toolchain_dir() {
+                Some(dir) => Cow::Owned(format!("\nhelp: check if shared directory '{}' provides '{}'", dir, t.name())),
+                None => maybe_suggest_toolchain(t.name()),
+            }
         },
     )]
     ToolchainNotInstalled {

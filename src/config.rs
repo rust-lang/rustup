@@ -1,7 +1,7 @@
 use std::{
     fmt::{self, Debug, Display},
     ops::Deref,
-    path::{Path, PathBuf},
+    path::{MAIN_SEPARATOR, Path, PathBuf},
     str::FromStr,
 };
 
@@ -142,7 +142,13 @@ impl<'a> Cfg<'a> {
         toolchain: Option<&PartialToolchainName>,
     ) -> anyhow::Result<()> {
         self.settings_file.with_mut(|s| {
-            s.default_toolchain = toolchain.map(|t| t.to_string());
+            s.default_toolchain = toolchain.map(|t| match t {
+                PartialToolchainName::Channel(t) => t.to_string(),
+                PartialToolchainName::Custom(t) => match t.shared_toolchain_dir() {
+                    Some(dir) => format!("{}{}{}", dir, MAIN_SEPARATOR, t.name),
+                    None => t.name.to_string(),
+                },
+            });
             Ok(())
         })?;
 
