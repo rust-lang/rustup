@@ -16,7 +16,7 @@ use std::{
 
 use enum_map::{Enum, EnumMap, enum_map};
 use sharded_slab::pool::{OwnedRef, OwnedRefMut};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::{CompletedIo, Executor, Item, perform};
 
@@ -104,6 +104,48 @@ pub(super) struct Threaded {
     ram_budget: usize,
 }
 
+/// Build the `CloseHandle` thread pool, retrying with fewer threads if
+/// spawning threads fails.
+///
+/// `threadpool::Builder::build` has no fallible API: it panics internally
+/// when the OS refuses to spawn a thread (e.g. `WouldBlock` /
+/// "Resource temporarily unavailable" under thread limits, see #4134).
+/// Halving the thread count and retrying degrades gracefully towards
+/// serial execution instead of crashing; only if even a single thread
+/// cannot be spawned is the original panic resumed.
+fn build_thread_pool(thread_count: usize) -> threadpool::ThreadPool {
+    let requested = thread_count.max(1);
+    let mut count = requested;
+    loop {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            threadpool::Builder::new()
+                .thread_name("CloseHandle".into())
+                .num_threads(count)
+                .thread_stack_size(1_048_576)
+                .build()
+        }));
+        match result {
+            Ok(pool) => {
+                if count < requested {
+                    warn!(
+                        "could only spawn {count} of {requested} IO threads; \
+                         continuing with fewer. \
+                         Set RUSTUP_IO_THREADS to control this directly"
+                    );
+                }
+                return pool;
+            }
+            Err(payload) => {
+                if count == 1 {
+                    std::panic::resume_unwind(payload);
+                }
+                debug!("failed to spawn {count} IO threads; retrying with fewer");
+                count = (count / 2).max(1);
+            }
+        }
+    }
+}
+
 impl Threaded {
     /// Construct a new Threaded executor.
     pub(super) fn new(thread_count: usize, ram_budget: usize) -> Self {
@@ -111,11 +153,7 @@ impl Threaded {
         // our needs as IO bound operations tend to show up as write latencies
         // rather than close latencies, so we don't need to look at
         // more threads to get more IO dispatched at this stage in the process.
-        let pool = threadpool::Builder::new()
-            .thread_name("CloseHandle".into())
-            .num_threads(thread_count)
-            .thread_stack_size(1_048_576)
-            .build();
+        let pool = build_thread_pool(thread_count);
         let (tx, rx) = channel();
         let vec_pools = enum_map! {
             Bucket::FourK => Pool{
